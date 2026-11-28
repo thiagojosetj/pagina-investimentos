@@ -25,6 +25,7 @@ import './SavedPortfolio.css'
 export function SavedPortfolio({ active = true }: { active?: boolean }) {
   const [session, setSession] = useState<WalletSession | null>(null)
   const [portfolios, setPortfolios] = useState<Portfolio[]>([])
+  const [walletLoaded, setWalletLoaded] = useState(false)
   const [selected, setSelected] = useState<Portfolio | null>(null)
   const [draft, setDraft] = useState<TargetDraft[]>([])
   const [name, setName] = useState('')
@@ -49,6 +50,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
   }
 
   function clearPrivateState() {
+    setWalletLoaded(false)
     setPortfolios([])
     selectPortfolio(null)
     setName('')
@@ -126,6 +128,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
           setNotice('')
         }
         applyPortfolios(values, ownsSelection)
+        setWalletLoaded(true)
       } else {
         clearPrivateState()
         setLogoutFailed(false)
@@ -183,6 +186,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
           const first = values[0] ?? null
           setSelected(first)
           setDraft(first ? createTargetDraft(first) : [])
+          setWalletLoaded(true)
         }
       } catch (failure) {
         if (controller.signal.aborted) return
@@ -283,8 +287,9 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
   }
 
   const validationError = draft.length > 0 ? validateTargets(draft) : null
-  const authenticated =
+  const sessionVisible =
     canRecheckSession && !sessionCheckQueued && !verifyingSession
+  const authenticated = sessionVisible && walletLoaded
 
   return (
     <section
@@ -326,7 +331,8 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
           {!logoutFailed &&
             (error.status === 403 ||
               error.status === 404 ||
-              error.status === 0) && (
+              error.status === 0 ||
+              error.status >= 500) && (
               <button
                 type="button"
                 disabled={pending}
@@ -416,266 +422,262 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
         </div>
       )}
 
+      {sessionVisible && (
+        <div className="wallet-session-bar">
+          <p>
+            Olá, <strong>{session.displayName ?? 'usuário'}</strong>
+            <span>
+              {session.loginMode === 'local'
+                ? ' · sessão fictícia de estudo'
+                : ' · sessão autenticada'}
+            </span>
+          </p>
+          <button type="button" onClick={logout}>
+            Sair
+          </button>
+        </div>
+      )}
       {authenticated && (
-        <>
-          <div className="wallet-session-bar">
-            <p>
-              Olá, <strong>{session.displayName ?? 'usuário'}</strong>
-              <span>
-                {session.loginMode === 'local'
-                  ? ' · sessão fictícia de estudo'
-                  : ' · sessão autenticada'}
-              </span>
-            </p>
-            <button type="button" onClick={logout}>
-              Sair
-            </button>
-          </div>
-
-          <div className="wallet-grid">
-            <aside className="wallet-panel" aria-labelledby="wallet-list-title">
-              <p className="eyebrow">01 / Organizar</p>
-              <h2 id="wallet-list-title">Minhas carteiras</h2>
-              {portfolios.length === 0 ? (
-                <p className="wallet-empty">
-                  Nenhuma carteira salva ainda. Dê um nome ao seu primeiro
-                  cenário.
-                </p>
-              ) : (
-                <div className="wallet-list">
-                  {portfolios.map((portfolio) => (
-                    <button
-                      className={
-                        selected?.id === portfolio.id ? 'selected' : undefined
-                      }
-                      key={portfolio.id}
-                      type="button"
-                      aria-pressed={selected?.id === portfolio.id}
-                      disabled={pending}
-                      onClick={() => {
-                        if (selected?.id === portfolio.id || !mayDiscardDraft())
-                          return
-                        selectPortfolio(portfolio)
-                        setError(null)
-                        setNotice('')
-                      }}
-                    >
-                      <strong>{portfolio.name}</strong>
-                      <span>{portfolio.targets.length} classes · BRL</span>
-                    </button>
-                  ))}
-                </div>
+        <div className="wallet-grid">
+          <aside className="wallet-panel" aria-labelledby="wallet-list-title">
+            <p className="eyebrow">01 / Organizar</p>
+            <h2 id="wallet-list-title">Minhas carteiras</h2>
+            {portfolios.length === 0 ? (
+              <p className="wallet-empty">
+                Nenhuma carteira salva ainda. Dê um nome ao seu primeiro
+                cenário.
+              </p>
+            ) : (
+              <div className="wallet-list">
+                {portfolios.map((portfolio) => (
+                  <button
+                    className={
+                      selected?.id === portfolio.id ? 'selected' : undefined
+                    }
+                    key={portfolio.id}
+                    type="button"
+                    aria-pressed={selected?.id === portfolio.id}
+                    disabled={pending}
+                    onClick={() => {
+                      if (selected?.id === portfolio.id || !mayDiscardDraft())
+                        return
+                      selectPortfolio(portfolio)
+                      setError(null)
+                      setNotice('')
+                    }}
+                  >
+                    <strong>{portfolio.name}</strong>
+                    <span>{portfolio.targets.length} classes · BRL</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <form
+              className="wallet-create"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const trimmed = name.trim()
+                if (!trimmed || trimmed.length > 100 || pending) return
+                if (!mayDiscardDraft()) return
+                void operation(async (signal) => {
+                  const created = await createPortfolio(trimmed, signal)
+                  if (signal.aborted) return
+                  setPortfolios((current) => [...current, created])
+                  selectPortfolio(created)
+                  setName('')
+                  setNotice(
+                    'Carteira criada com metas iniciais. Ajuste-as ao seu cenário fictício.',
+                  )
+                })
+              }}
+            >
+              <label htmlFor="wallet-name">Nome da nova carteira</label>
+              <input
+                id="wallet-name"
+                maxLength={100}
+                value={name}
+                disabled={pending || portfolios.length >= 100}
+                placeholder="Ex.: Cenário de longo prazo"
+                onChange={(event) => setName(event.target.value)}
+              />
+              <button
+                className="wallet-primary"
+                disabled={pending || !name.trim() || portfolios.length >= 100}
+                type="submit"
+              >
+                Criar carteira
+              </button>
+              {portfolios.length >= 100 && (
+                <p>O limite deste ambiente é de 100 carteiras.</p>
               )}
+            </form>
+            {dirty && (
+              <p className="wallet-hint">
+                Salve as metas antes de trocar de carteira. Você será avisado
+                antes de descartar o rascunho atual.
+              </p>
+            )}
+          </aside>
+
+          <div className="wallet-panel" aria-labelledby="wallet-targets-title">
+            <p className="eyebrow">02 / Planejar</p>
+            <h2 id="wallet-targets-title">
+              {selected
+                ? `Metas de ${selected.name}`
+                : 'Sua próxima distribuição'}
+            </h2>
+            {!selected ? (
+              <p className="wallet-empty">
+                Crie uma carteira para definir o percentual desejado em cada
+                classe.
+              </p>
+            ) : (
               <form
-                className="wallet-create"
+                className="wallet-targets"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  const trimmed = name.trim()
-                  if (!trimmed || trimmed.length > 100 || pending) return
-                  if (!mayDiscardDraft()) return
+                  if (pending || validationError || !dirty) return
                   void operation(async (signal) => {
-                    const created = await createPortfolio(trimmed, signal)
+                    const saved = await saveTargets(
+                      selected.id,
+                      targetsRequest(selected, draft),
+                      signal,
+                    )
                     if (signal.aborted) return
-                    setPortfolios((current) => [...current, created])
-                    selectPortfolio(created)
-                    setName('')
+                    setPortfolios((current) =>
+                      current.map((portfolio) =>
+                        portfolio.id === saved.id ? saved : portfolio,
+                      ),
+                    )
+                    selectPortfolio(saved)
                     setNotice(
-                      'Carteira criada com metas iniciais. Ajuste-as ao seu cenário fictício.',
+                      'Metas salvas. Elas estarão disponíveis ao abrir a carteira novamente.',
                     )
                   })
                 }}
               >
-                <label htmlFor="wallet-name">Nome da nova carteira</label>
-                <input
-                  id="wallet-name"
-                  maxLength={100}
-                  value={name}
-                  disabled={pending || portfolios.length >= 100}
-                  placeholder="Ex.: Cenário de longo prazo"
-                  onChange={(event) => setName(event.target.value)}
-                />
-                <button
-                  className="wallet-primary"
-                  disabled={pending || !name.trim() || portfolios.length >= 100}
-                  type="submit"
-                >
-                  Criar carteira
-                </button>
-                {portfolios.length >= 100 && (
-                  <p>O limite deste ambiente é de 100 carteiras.</p>
-                )}
-              </form>
-              {dirty && (
                 <p className="wallet-hint">
-                  Salve as metas antes de trocar de carteira. Você será avisado
-                  antes de descartar o rascunho atual.
+                  A soma precisa ser exatamente 100%. As classes e percentuais
+                  são definidos por você.
                 </p>
-              )}
-            </aside>
-
-            <div
-              className="wallet-panel"
-              aria-labelledby="wallet-targets-title"
-            >
-              <p className="eyebrow">02 / Planejar</p>
-              <h2 id="wallet-targets-title">
-                {selected
-                  ? `Metas de ${selected.name}`
-                  : 'Sua próxima distribuição'}
-              </h2>
-              {!selected ? (
-                <p className="wallet-empty">
-                  Crie uma carteira para definir o percentual desejado em cada
-                  classe.
-                </p>
-              ) : (
-                <form
-                  className="wallet-targets"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    if (pending || validationError || !dirty) return
-                    void operation(async (signal) => {
-                      const saved = await saveTargets(
-                        selected.id,
-                        targetsRequest(selected, draft),
-                        signal,
-                      )
-                      if (signal.aborted) return
-                      setPortfolios((current) =>
-                        current.map((portfolio) =>
-                          portfolio.id === saved.id ? saved : portfolio,
-                        ),
-                      )
-                      selectPortfolio(saved)
-                      setNotice(
-                        'Metas salvas. Elas estarão disponíveis ao abrir a carteira novamente.',
-                      )
-                    })
-                  }}
+                <div className="wallet-target-list">
+                  {draft.map((target, index) => (
+                    <div className="wallet-target-row" key={target.key}>
+                      <label>
+                        <span>Classe {index + 1}</span>
+                        <input
+                          aria-label={`Nome da classe ${index + 1}`}
+                          ref={(input) => {
+                            if (input)
+                              targetNameInputs.current.set(target.key, input)
+                            else targetNameInputs.current.delete(target.key)
+                          }}
+                          maxLength={60}
+                          disabled={pending}
+                          value={target.name}
+                          onChange={(event) =>
+                            updateTarget(target.key, {
+                              name: event.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        <span>Meta (%)</span>
+                        <input
+                          aria-label={`Meta da classe ${index + 1}`}
+                          inputMode="decimal"
+                          disabled={pending}
+                          value={target.percentage}
+                          onChange={(event) =>
+                            updateTarget(target.key, {
+                              percentage: event.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="wallet-remove"
+                        type="button"
+                        aria-label={`Remover classe ${index + 1}`}
+                        disabled={pending || draft.length <= 1}
+                        onClick={() => removeTarget(index, target.key)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="wallet-add"
+                  disabled={pending || draft.length >= 20}
+                  onClick={addTarget}
                 >
-                  <p className="wallet-hint">
-                    A soma precisa ser exatamente 100%. As classes e percentuais
-                    são definidos por você.
-                  </p>
-                  <div className="wallet-target-list">
-                    {draft.map((target, index) => (
-                      <div className="wallet-target-row" key={target.key}>
-                        <label>
-                          <span>Classe {index + 1}</span>
-                          <input
-                            aria-label={`Nome da classe ${index + 1}`}
-                            ref={(input) => {
-                              if (input)
-                                targetNameInputs.current.set(target.key, input)
-                              else targetNameInputs.current.delete(target.key)
-                            }}
-                            maxLength={60}
-                            disabled={pending}
-                            value={target.name}
-                            onChange={(event) =>
-                              updateTarget(target.key, {
-                                name: event.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                        <label>
-                          <span>Meta (%)</span>
-                          <input
-                            aria-label={`Meta da classe ${index + 1}`}
-                            inputMode="decimal"
-                            disabled={pending}
-                            value={target.percentage}
-                            onChange={(event) =>
-                              updateTarget(target.key, {
-                                percentage: event.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                        <button
-                          className="wallet-remove"
-                          type="button"
-                          aria-label={`Remover classe ${index + 1}`}
-                          disabled={pending || draft.length <= 1}
-                          onClick={() => removeTarget(index, target.key)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  <span aria-hidden="true">+</span> Adicionar classe
+                </button>
+                <p
+                  id="wallet-target-validation"
+                  role="status"
+                  aria-label="Validação das metas"
+                  aria-atomic="true"
+                  className={
+                    validationError
+                      ? 'wallet-validation invalid'
+                      : 'wallet-validation'
+                  }
+                >
+                  {validationError ??
+                    'Metas somam 100%. Distribuição pronta para salvar.'}
+                </p>
+                <div className="wallet-actions">
                   <button
-                    type="button"
-                    className="wallet-add"
-                    disabled={pending || draft.length >= 20}
-                    onClick={addTarget}
-                  >
-                    <span aria-hidden="true">+</span> Adicionar classe
-                  </button>
-                  <p
-                    id="wallet-target-validation"
-                    role="status"
-                    aria-label="Validação das metas"
-                    aria-atomic="true"
-                    className={
-                      validationError
-                        ? 'wallet-validation invalid'
-                        : 'wallet-validation'
+                    className="wallet-primary"
+                    type="submit"
+                    aria-describedby="wallet-target-validation"
+                    disabled={
+                      pending ||
+                      !!validationError ||
+                      !dirty ||
+                      error?.status === 409
                     }
                   >
-                    {validationError ??
-                      'Metas somam 100%. Distribuição pronta para salvar.'}
-                  </p>
-                  <div className="wallet-actions">
-                    <button
-                      className="wallet-primary"
-                      type="submit"
-                      aria-describedby="wallet-target-validation"
-                      disabled={
-                        pending ||
-                        !!validationError ||
-                        !dirty ||
-                        error?.status === 409
-                      }
-                    >
-                      Salvar metas
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        void operation(async (signal) => {
-                          const values = await readPortfolios(signal)
-                          if (signal.aborted) return
-                          applyPortfolios(values, false)
-                          setNotice(
-                            'Carteira recarregada com as metas salvas no servidor.',
-                          )
-                        })
-                      }
-                    >
-                      {dirty
-                        ? 'Descartar rascunho e recarregar'
-                        : 'Recarregar metas salvas'}
-                    </button>
-                  </div>
-                  {error?.status === 409 && (
-                    <p className="wallet-hint">
-                      Confira seu rascunho antes de recarregar. A recarga
-                      substitui estas metas pela versão salva mais recente.
-                    </p>
-                  )}
-                  <p className="wallet-hint">
+                    Salvar metas
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      void operation(async (signal) => {
+                        const values = await readPortfolios(signal)
+                        if (signal.aborted) return
+                        applyPortfolios(values, false)
+                        setNotice(
+                          'Carteira recarregada com as metas salvas no servidor.',
+                        )
+                      })
+                    }
+                  >
                     {dirty
-                      ? 'Alterações ainda não salvas.'
-                      : 'Metas sincronizadas com a carteira salva.'}
+                      ? 'Descartar rascunho e recarregar'
+                      : 'Recarregar metas salvas'}
+                  </button>
+                </div>
+                {error?.status === 409 && (
+                  <p className="wallet-hint">
+                    Confira seu rascunho antes de recarregar. A recarga
+                    substitui estas metas pela versão salva mais recente.
                   </p>
-                </form>
-              )}
-            </div>
+                )}
+                <p className="wallet-hint">
+                  {dirty
+                    ? 'Alterações ainda não salvas.'
+                    : 'Metas sincronizadas com a carteira salva.'}
+                </p>
+              </form>
+            )}
           </div>
-        </>
+        </div>
       )}
     </section>
   )

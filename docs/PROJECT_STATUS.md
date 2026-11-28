@@ -1,6 +1,12 @@
 # Status do projeto
 
-**Atualizado em:** 13 de novembro de 2026
+**Atualizado em:** 28 de novembro de 2026
+
+## Correção da carga inicial da carteira
+
+Uma falha na primeira consulta das carteiras podia apresentar a lista como vazia e liberar a criação. A interface agora aguarda uma fotografia carregada com sucesso para mostrar essa área; erros 403, 500 ou de rede mostram o aviso e uma nova tentativa. O botão Sair permanece acessível quando a sessão foi confirmada, mesmo se a lista falhar. A recuperação consulta a sessão e as carteiras novamente, sem alterar o contrato da API ou o banco.
+
+Quatro regressões cobrem falhas de listagem, recuperação e saída com sessão válida. As verificações locais aprovaram 112 testes backend sem PostgreSQL e 105 testes frontend, além de formatação, lint, tipos e builds. O Docker Engine estava indisponível; não houve execução PostgreSQL atual, push, CI ou confirmação de deploy desta correção. O incremento está na branch `fix/wallet-load-and-development-workflow`.
 
 ## Atualização corrente
 

@@ -123,6 +123,70 @@ afterEach(() => {
 })
 
 describe('SavedPortfolio', () => {
+  it('keeps logout available after an initial list failure', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = server([examplePortfolio()], true)
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((path, options) =>
+      path === '/api/v1/portfolios'
+        ? Promise.resolve(json({}, 500))
+        : original(path, options),
+    )
+
+    render(<SavedPortfolio />)
+    await screen.findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Sair' }))
+    expect(await screen.findByText(/Sessão encerrada/)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Entrar com usuário fictício' }),
+    ).toBeVisible()
+    expect(
+      screen.queryByLabelText('Nome da nova carteira'),
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([403, 500, 'network'])(
+    'does not mistake an initial list failure (%s) for an empty wallet and can recover',
+    async (failure) => {
+      const user = userEvent.setup()
+      const { fetchMock } = server([examplePortfolio()], true)
+      const original = fetchMock.getMockImplementation()!
+      let rejectFirstList = true
+      fetchMock.mockImplementation(async (path, options) => {
+        if (path === '/api/v1/portfolios' && rejectFirstList) {
+          rejectFirstList = false
+          if (failure === 'network') throw new TypeError('Network unavailable')
+          return json({}, failure as number)
+        }
+        return original(path, options)
+      })
+
+      render(<SavedPortfolio />)
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(
+        screen.queryByText(/Nenhuma carteira salva ainda/),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Criar carteira' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText('Nome da nova carteira'),
+      ).not.toBeInTheDocument()
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Verificar sessão e tentar novamente',
+        }),
+      )
+      expect(
+        await screen.findByRole('heading', {
+          name: 'Metas de Carteira fictícia',
+        }),
+      ).toBeVisible()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
   it('hides the wallet while checking a visible tab and clears it after a logout elsewhere', async () => {
     const { fetchMock, state } = server([examplePortfolio()], true)
     const visibility = vi.spyOn(document, 'visibilityState', 'get')
