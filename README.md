@@ -3,7 +3,7 @@
 [![CI](https://github.com/thiagojosetj/pagina-investimentos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thiagojosetj/pagina-investimentos/actions/workflows/ci.yml)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 
-Plataforma full stack educacional para planejar a alocação de uma carteira de investimentos. O módulo disponível hoje compara a alocação informada com metas definidas pelo próprio usuário e simula novos aportes de forma determinística.
+Plataforma full stack educacional para planejar a alocação de uma carteira de investimentos. O simulador compara a alocação informada com metas definidas pelo próprio usuário e simula novos aportes de forma determinística.
 
 > **Aviso:** este projeto é uma ferramenta de estudo e planejamento. Não seleciona ativos, não analisa perfil de investidor e não constitui recomendação de compra ou venda.
 
@@ -21,6 +21,7 @@ Simulador de aportes com o exemplo sintético da própria interface. O aporte de
 - **Transferência demonstrativa para o simulador:** o botão “Simular esta demonstração” preenche as cinco classes sintéticas, inclusive a hipótese de caixa, sem enviar a requisição até a pessoa confirmar a simulação. Não carrega uma carteira salva.
 - **API documentada** com OpenAPI e Swagger UI, com erros no formato `application/problem+json`.
 - **Carteiras e metas salvas:** primeira fatia autenticada com criação, consulta e edição das classes/metas, versionamento e isolamento pelo proprietário. Disponível no ambiente local `local-wallet`, com identidade fictícia explícita.
+- **Ativos, compras e posições na Carteira:** no modo local `local-wallet`, é possível cadastrar um ativo fictício em uma classe, registrar uma compra manual e consultar quantidade, custo e preço médio após recarregar a página.
 - **Fundação do login web:** Spring Security, Google OpenID Connect, CSRF e sessões JDBC no PostgreSQL. O login Google real depende de credenciais/configuração externa e ainda precisa ser validado nesse ambiente.
 
 A demonstração pública está disponível em [pagina-investimentos-demo.onrender.com](https://pagina-investimentos-demo.onrender.com). Ela roda no Render Free sem banco ou contas: a visão geral é sintética e o simulador apenas calcula entradas fictícias, sem salvar uma carteira.
@@ -29,7 +30,7 @@ A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Bac
 
 ## Destaques técnicos
 
-- **Dinheiro em centavos inteiros.** Os valores trafegam como strings decimais e são calculados em `BigInteger`. Os centavos que sobram são distribuídos pelo método dos maiores restos, com desempate determinístico, então a soma sempre fecha exatamente com o aporte.
+- **Simulador em centavos inteiros.** Os valores trafegam como strings decimais e são calculados em `BigInteger`. Os centavos que sobram são distribuídos pelo método dos maiores restos, com desempate determinístico, então a soma sempre fecha exatamente com o aporte.
 - **Regras no backend.** O frontend coleta entradas e formata resultados; nenhum cálculo financeiro crítico é feito no navegador.
 - **Organização por funcionalidade**, com camadas `api`, `application`, `domain` e `persistence`, DTOs e mappers explícitos.
 - **Schema versionado.** O Flyway é o dono do schema e o Hibernate apenas valida os mapeamentos (`ddl-auto=validate`).
@@ -42,7 +43,7 @@ A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Bac
 ## Ainda não implementado
 
 - Validação do login Google com um cliente real e publicação de um ambiente privado com banco durável, backup e operação aprovados.
-- Cadastro e persistência de ativos, movimentações, cotações, rentabilidade e proventos; a aba Ativos atual só consulta exemplos fixos.
+- Venda, edição, exclusão e estorno de compras, cotações, rentabilidade e proventos.
 - Dashboard conectado: a visão geral atual usa uma fixture sintética.
 - Preenchimento do simulador a partir de posições reais persistidas; a transferência demonstrativa usa exclusivamente valores fixos e fictícios.
 
@@ -133,7 +134,7 @@ $env:SPRING_PROFILES_ACTIVE = 'local-wallet'
 .\mvnw.cmd spring-boot:run
 ```
 
-Em outro terminal, execute o frontend normalmente. Use apenas dados fictícios e mantenha ambos os processos em loopback. Esse perfil não solicita uma conta Google; `wallet` usa OIDC e exige configuração HTTPS/Google, descrita em [`docs/local-development.md`](docs/local-development.md). Ativos, posições e movimentações ainda não são cadastrados na carteira salva.
+Em outro terminal, execute o frontend normalmente. Use apenas dados fictícios e mantenha ambos os processos em loopback. Esse perfil não solicita uma conta Google; `wallet` usa OIDC e exige configuração HTTPS/Google, descrita em [`docs/local-development.md`](docs/local-development.md). Na carteira salva, cadastre um ativo fictício vinculado a uma classe e registre uma compra para consultar a posição derivada. Veja os [limites da compra manual](docs/MANUAL_PURCHASE_PLAN.md).
 
 ## Testes e verificações
 

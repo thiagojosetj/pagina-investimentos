@@ -143,7 +143,7 @@ As tarefas abaixo não substituem as dependências das fases seguintes. Cada ses
 - **Critérios de aceite:** validação de uma a vinte classes e soma exata `100.0000`, transação integral, compare-and-set pela versão da carteira e ownership obrigatório em toda operação; nenhum usuário fixo, controller ou endpoint provisório.
 - **Verificações:** cinco testes puros da validação das metas e oito testes de serviço/repository com PostgreSQL real aprovados; suíte backend completa com 37 testes e zero falhas.
 - **Definition of Done:** atendida — os dados são relidos em nova transação, ownership/concorrência/rollback foram validados e a camada de aplicação não expõe entidades JPA.
-- **Limite conhecido:** o fluxo interno anterior recriava UUIDs; o INC-008A preserva os IDs das classes mantidas. A política de exclusão quando houver ativos ainda precisa ser definida.
+- **Limite conhecido:** o fluxo interno anterior recriava UUIDs; o INC-008A preserva os IDs das classes mantidas. A política de remoção de classes vinculadas a ativos foi definida no INC-012A e aplicada no INC-013.
 
 ### INC-008A — IDs estáveis das classes de alocação
 
@@ -190,8 +190,8 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-012 — Ratificar modelo de movimentações
 
-- **Status:** proposto; aprovação obrigatória.
-- **Proposta para revisão:** [`MANUAL_PURCHASE_PLAN.md`](MANUAL_PURCHASE_PLAN.md).
+- **Status:** o INC-012A ratificou as regras da compra manual e da posição derivada em 29/11/2026. Venda e estorno seguem sujeitos a decisões futuras.
+- **Regras aprovadas para compra:** [`MANUAL_PURCHASE_PLAN.md`](MANUAL_PURCHASE_PLAN.md).
 - **Objetivo:** definir ativos, compras, vendas, custos, ordenação, correções e auditoria.
 - **Dependências:** INC-011.
 - **Critérios de aceite:** escalas numéricas, invariantes e limites educacionais explícitos.
@@ -200,12 +200,12 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-013 — Compra manual e posição derivada
 
-- **Status:** proposto.
-- **Objetivo:** cadastrar compra e mostrar quantidade, custo e preço médio derivados.
-- **Dependências:** INC-012.
-- **Critérios de aceite:** operação atômica, DTO validado e reconstrução determinística.
-- **Verificações:** testes puros de preço médio, persistência e endpoint.
-- **Definition of Done:** fatia backend/frontend funcional com dados fictícios.
+- **Status:** implementado e validado localmente na branch de trabalho. Push, CI e publicação do incremento ainda não ocorreram.
+- **Objetivo:** cadastrar um ativo da carteira, registrar compra manual e mostrar quantidade, custo e preço médio derivados.
+- **Dependências:** INC-012A.
+- **Critérios de aceite:** comandos com propriedade e validação no servidor, compra atômica e idempotente, posição determinística e recuperada após recarregar.
+- **Verificações:** testes de domínio, API, PostgreSQL e interface, fluxo `local-wallet` com dados sintéticos e inspeção responsiva nos dois temas. Resultados no [status do projeto](PROJECT_STATUS.md#inc-013--compra-manual-e-posição-derivada).
+- **Definition of Done:** fatia backend/frontend funcional com dados fictícios e verificações locais registradas.
 
 ### INC-014 — Venda manual e validações
 

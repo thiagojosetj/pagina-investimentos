@@ -1,18 +1,29 @@
 # Status do projeto
 
-**Atualizado em:** 28 de novembro de 2026
+**Atualizado em:** 29 de novembro de 2026
+
+## INC-013 — Compra manual e posição derivada
+
+A aba **Carteira** permite cadastrar um ativo fictício em uma classe salva, registrar uma compra manual e recuperar a posição derivada ao recarregar a página. O servidor valida a propriedade da carteira, calcula quantidade, custo e preço médio e aplica idempotência às compras. A interface apresenta os resultados do servidor e preserva o rascunho em falhas recuperáveis. As regras e os limites estão no [plano de compra manual](MANUAL_PURCHASE_PLAN.md).
+
+- **Backend:** `./mvnw.cmd --no-transfer-progress verify` aprovou 213 de 213 testes, Spotless e build, incluindo PostgreSQL 18.6 via Testcontainers e a aplicação da migration V3.
+- **Frontend:** `npm run check` aprovou 151 de 151 testes Vitest, format-check, lint, typecheck e build.
+- **Integração local:** com o perfil `local-wallet`, Docker, PostgreSQL e Flyway V3, um ativo fictício recebeu uma compra de 5 unidades a R$ 16,00 com R$ 3,00 de taxa. Após recarregar, a posição manteve quantidade 5, custo de R$ 83,00 e preço médio de R$ 16,60000000.
+- **Inspeção visual:** a Carteira foi conferida em larguras de 1280, 390 e 320 px, nos temas claro e escuro. Nessas combinações, não houve overflow visível, avisos ou erros no console.
+
+Os commits `c8df59b` (backend) e `a37e29d` (frontend) estão na branch de trabalho local. O incremento segue sem push, execução de CI ou publicação. Venda, edição, exclusão e estorno de compras, cotações e integração externa ficam fora desta entrega.
 
 ## Correção da carga inicial da carteira
 
 Uma falha na primeira consulta das carteiras podia apresentar a lista como vazia e liberar a criação. A interface agora aguarda uma fotografia carregada com sucesso para mostrar essa área; erros 403, 500 ou de rede mostram o aviso e uma nova tentativa. O botão Sair permanece acessível quando a sessão foi confirmada, mesmo se a lista falhar. A recuperação consulta a sessão e as carteiras novamente, sem alterar o contrato da API ou o banco.
 
-Quatro regressões cobrem falhas de listagem, recuperação e saída com sessão válida. As verificações locais aprovaram 112 testes backend sem PostgreSQL e 105 testes frontend, além de formatação, lint, tipos e builds. O Docker Engine estava indisponível; não houve execução PostgreSQL atual, push, CI ou confirmação de deploy desta correção. O incremento está na branch `fix/wallet-load-and-development-workflow`.
+Quatro regressões cobrem falhas de listagem, recuperação e saída com sessão válida. As verificações locais aprovaram 112 testes backend sem PostgreSQL e 105 testes frontend, além de formatação, lint, tipos e builds. O Docker Engine estava indisponível; não houve execução PostgreSQL atual, push, CI ou confirmação de deploy desta correção. O commit `3decbf9` integra a `main` local.
 
 ## Atualização corrente
 
 Os PRs #12 (Spotless), #13 (dependências frontend) e #11 (snapshot coerente, switch e aba Ativos) foram integrados à `main` após autorização do autor. A CI do #11 foi repetida sobre as dependências atualizadas e aprovou Backend, Frontend e Public demo image: [execução 36928760913](https://github.com/thiagojosetj/pagina-investimentos/actions/runs/36928760913). Isso inclui as regressões PostgreSQL antes pendentes. Os relatos abaixo preservam resultados históricos; menções a falta de push/CI nos incrementos antigos não descrevem mais o estado corrente.
 
-A primeira fatia de carteira utilizável acrescenta a aba Carteira, login fictício local explícito, criação/listagem de carteiras e edição persistida das classes/metas. O servidor obtém o proprietário da sessão, aplica CSRF e mantém a versão otimista; a interface conserva o rascunho em conflito. Spring Security/Google OIDC e Spring Session JDBC estabelecem a fundação da identidade web. Configuração Google real, publicação privada e cadastro de ativos/movimentações continuam pendentes. A vitrine Render usa `demo`, sem banco ou conta pessoal.
+A primeira fatia de carteira utilizável acrescenta a aba Carteira, login fictício local explícito, criação/listagem de carteiras e edição persistida das classes/metas. O servidor obtém o proprietário da sessão, aplica CSRF e mantém a versão otimista; a interface conserva o rascunho em conflito. Spring Security/Google OIDC e Spring Session JDBC estabelecem a fundação da identidade web. Configuração Google real e publicação privada continuam pendentes. A vitrine Render usa `demo`, sem banco ou conta pessoal.
 
 Correções visuais: seta do seletor sem preenchimento nativo branco; destaque do ativo selecionado preservado no hover; navegação volta ao topo mantendo o cabeçalho. A verificação em Edge headless passou em 320, 390 e 1280 px, claro/escuro. Na Carteira, a navegação por teclado mantém o foco ao adicionar/remover classes, e respostas de validação apresentam instruções específicas. O retorno do Google abre a Carteira; o resultado na URL não autentica ninguém, pois a interface verifica a sessão no servidor.
 
@@ -44,7 +55,7 @@ O teste de contexto do perfil confirmou ausência de persistência, health `UP`,
 
 ## DEV-002 — validação local sem Docker
 
-`./scripts/check.ps1 -SkipDocker` ignora o preflight do Docker e executa Maven com o perfil `without-docker`, que exclui somente as duas classes marcadas com a tag `postgres` por dependerem de Testcontainers. O frontend continua totalmente validado. Em 21 de setembro de 2026, esse fluxo aprovou 52 testes backend, build e Spotless, além de 24 testes frontend, format-check, lint, typecheck e build. Ele é uma validação parcial intencional: migrations, mapeamentos e integração PostgreSQL continuam cobertos pela CI e pela execução normal com Docker.
+`./scripts/check.ps1 -SkipDocker` ignora o preflight do Docker e executa Maven com o perfil `without-docker`, que exclui os testes marcados com a tag `postgres` por dependerem de Testcontainers. O frontend continua totalmente validado. Em 21 de setembro de 2026, esse fluxo aprovou 52 testes backend, build e Spotless, além de 24 testes frontend, format-check, lint, typecheck e build. Ele é uma validação parcial intencional: migrations, mapeamentos e integração PostgreSQL continuam cobertos pela CI e pela execução normal com Docker.
 
 ## WEB-003 — refinamento visual acessível
 
@@ -88,7 +99,7 @@ No frontend, `npm run check` passou em 19 de setembro de 2026: format-check, lin
 - Entidades e repositories JPA internos para `portfolio` e `allocation_class`.
 - Serviço sem endpoint que exige ownership na criação, leitura e substituição das metas.
 - Substituição integral transacional de uma a vinte metas, soma exata `100.0000` e compare-and-set pela versão da carteira.
-- O INC-008A preserva UUID e data de criação das classes mantidas na substituição interna. A integração com ativos e a API de carteira ainda não existem.
+- O INC-008A preserva UUID e data de criação das classes mantidas na substituição interna. A integração com ativos e a API de carteira ficaram para incrementos posteriores.
 
 ## INC-008A — IDs estáveis das classes (PR #7)
 
@@ -131,15 +142,15 @@ Os números desta seção são históricos; as verificações mais recentes de I
 
 ## Limitações conhecidas
 
-- A fundação do schema e a camada JPA interna existem, mas ainda não há endpoint de carteira nem autenticação.
-- A política de exclusão de classes já referenciadas por ativos precisa ser definida antes de criar essas referências. O INC-008B substitui as duas consultas de leitura por snapshot escalar; sua execução PostgreSQL está pendente.
-- Valores atuais são informados manualmente por classe; não há cadastro ou persistência de ativos e movimentações. A consulta demonstrativa usa apenas exemplos fixos.
+- A validação do login Google real e a publicação de um ambiente privado seguem pendentes. A Carteira funciona localmente em `local-wallet` com identidade fictícia.
+- Classes vinculadas a ativos devem ser mantidas ao substituir as metas da carteira.
+- Os valores atuais do simulador são informados manualmente por classe ou preenchidos com o cenário demonstrativo.
 - Nenhum dado de mercado ou provedor externo.
 - Apenas BRL.
 - A interface usa conversão numérica somente para formatação/gráficos; contratos financeiros continuam sendo strings e o backend é a fonte de verdade.
 - O teste de rollback usa `@MockitoSpyBean`, e o Mockito emite um aviso sobre carregamento dinâmico de agente no JDK. A suíte passa no JDK 21; a configuração do agente deverá ser revista antes de uma migração para um JDK que proíba esse comportamento.
-- A visão geral usa fixture fixa e não representa um dashboard conectado; posições persistidas, rentabilidade e proventos ainda não existem.
-- O simulador ainda não consegue carregar uma carteira salva; esse fluxo depende de persistência, autenticação e posições derivadas.
+- A visão geral usa fixture fixa. A Carteira mostra posições derivadas de compras manuais. Rentabilidade e proventos continuam pendentes.
+- O preenchimento do simulador com a carteira salva depende também da avaliação das posições, prevista no INC-015.
 - A demonstração pública gratuita não persiste entradas, pode dormir após inatividade e ainda não tem limite por taxa de requisições. Não deve ser usada para dados financeiros reais.
 
 ## SIM-001 — equalização opcional com vendas simuladas
@@ -168,7 +179,7 @@ O perfil `demo` aplica headers de segurança antes do filtro de corpo, também e
 
 ## Próximo incremento recomendado
 
-Concluir a validação da primeira carteira salva e ratificar o modelo de compras/movimentações antes de uma nova migration. A base de login e a edição de metas são a primeira fatia; Google real e hospedagem privada precisam de configuração e verificação específicas. Cadastro de ativos, rentabilidade, proventos e provedores permanecem posteriores, não funcionalidades prontas.
+Concluir a revisão e a integração local do INC-013. No roadmap, o próximo passo funcional é revisar a proposta de venda manual do INC-014 e obter aprovação das regras antes de implementar. A validação do Google real segue aguardando configuração e aprovação.
 
 ## INC-008B — leitura coerente e nomes compatíveis
 
