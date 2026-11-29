@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readSession, WalletApiError } from './api'
+import {
+  createAsset,
+  readPositions,
+  readSession,
+  recordPurchase,
+  saveTargets,
+  WalletApiError,
+} from './api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -113,5 +120,238 @@ describe('saved portfolio API', () => {
     await expect(
       readSession(new AbortController().signal),
     ).rejects.toBeInstanceOf(WalletApiError)
+  })
+})
+
+const asset = {
+  id: 'synthetic/asset',
+  name: 'Ativo fictício',
+  code: null,
+  allocationClassId: 'synthetic-class',
+  allocationClassName: 'Ações',
+}
+const amounts = {
+  tradeDate: '2026-11-10',
+  quantity: '3',
+  unitPrice: '20.00000000',
+  fee: '2.00',
+}
+const purchase = {
+  ...amounts,
+  id: 'synthetic-purchase',
+  assetId: asset.id,
+  grossCost: '62.00',
+  createdAt: '2026-11-11T00:00:00.123456Z',
+}
+const position = {
+  assetId: asset.id,
+  name: asset.name,
+  code: 'SINT',
+  allocationClassId: asset.allocationClassId,
+  allocationClassName: asset.allocationClassName,
+  quantity: '5.0000000000',
+  totalCost: '83.00',
+  averagePrice: '16.60000000',
+}
+
+function mutationServer(result: unknown, status: number) {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic-csrf' }),
+    )
+    .mockResolvedValueOnce(Response.json(result, { status }))
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+describe('manual holdings API', () => {
+  it('creates an asset with CSRF, the exact request body and an encoded portfolio ID', async () => {
+    const fetchMock = mutationServer(asset, 201)
+    const body = {
+      name: 'Ativo fictício',
+      code: null,
+      allocationClassId: 'synthetic-class',
+    }
+    expect(
+      await createAsset(
+        'synthetic/portfolio',
+        body,
+        new AbortController().signal,
+      ),
+    ).toEqual(asset)
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/csrf',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/portfolios/synthetic%2Fportfolio/assets',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'synthetic-csrf' }),
+      }),
+    )
+  })
+
+  it.each([200, 201])(
+    'accepts a purchase with status %s and forwards its supplied key',
+    async (status) => {
+      const fetchMock = mutationServer(purchase, status)
+      expect(
+        await recordPurchase(
+          'synthetic/portfolio',
+          asset.id,
+          amounts,
+          'synthetic-key',
+          new AbortController().signal,
+        ),
+      ).toEqual(purchase)
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        2,
+        '/api/v1/portfolios/synthetic%2Fportfolio/assets/synthetic%2Fasset/purchases',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify(amounts),
+          headers: expect.objectContaining({
+            'X-CSRF-TOKEN': 'synthetic-csrf',
+            'Idempotency-Key': 'synthetic-key',
+          }),
+        }),
+      )
+    },
+  )
+
+  it.each([400, 401, 403, 404, 409, 503])(
+    'returns a safe error and preserves purchase status %s',
+    async (status) => {
+      mutationServer(
+        {
+          detail: 'internal backend detail',
+          code: status === 409 ? 'idempotency-conflict' : undefined,
+        },
+        status,
+      )
+      const result = recordPurchase(
+        'synthetic/portfolio',
+        asset.id,
+        amounts,
+        'synthetic-key',
+        new AbortController().signal,
+      )
+      await expect(result).rejects.toMatchObject({ status })
+      await expect(result).rejects.not.toThrow('internal backend detail')
+      if (status === 409) await expect(result).rejects.toThrow(/outra compra/)
+    },
+  )
+
+  it('distinguishes a class in use from a stale target version', async () => {
+    mutationServer({ code: 'allocation-class-in-use' }, 409)
+    await expect(
+      saveTargets(
+        'synthetic/portfolio',
+        { expectedVersion: 0, targets: [] },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'allocation-class-in-use',
+      message: expect.stringContaining('ativos cadastrados'),
+    })
+  })
+
+  it('rejects a successful asset response missing its class name', async () => {
+    mutationServer({ ...asset, allocationClassName: undefined }, 201)
+    await expect(
+      createAsset('synthetic/portfolio', asset, new AbortController().signal),
+    ).rejects.toBeInstanceOf(WalletApiError)
+  })
+
+  it.each([
+    { id: undefined },
+    { assetId: 'other-asset' },
+    { tradeDate: '10/11/2026' },
+    { quantity: 3 },
+    { unitPrice: '2e1' },
+    { fee: '2,00' },
+    { grossCost: '-62.00' },
+    { createdAt: undefined },
+  ])('rejects malformed purchase fields %j', async (change) => {
+    mutationServer({ ...purchase, ...change }, 201)
+    await expect(
+      recordPurchase(
+        'synthetic/portfolio',
+        asset.id,
+        amounts,
+        'synthetic-key',
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(WalletApiError)
+  })
+
+  it('loads positions with nullable fields and retains full decimal precision', async () => {
+    const emptyAsset = {
+      ...position,
+      assetId: 'other-asset',
+      code: null,
+      quantity: '0',
+      totalCost: '0.00',
+      averagePrice: null,
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(Response.json({ positions: [position, emptyAsset] }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(
+      await readPositions('synthetic/portfolio', new AbortController().signal),
+    ).toEqual([position, emptyAsset])
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/portfolios/synthetic%2Fportfolio/positions',
+      expect.objectContaining({ cache: 'no-store' }),
+    )
+  })
+
+  it.each([
+    { name: undefined },
+    { code: 1 },
+    { allocationClassId: undefined },
+    { allocationClassName: undefined },
+    { quantity: '5.12345678901' },
+    { totalCost: ' 83.00' },
+    { averagePrice: '16.600000000' },
+  ])('rejects a position with malformed fields %j', async (change) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ positions: [{ ...position, ...change }] }),
+        ),
+    )
+    await expect(
+      readPositions('synthetic/portfolio', new AbortController().signal),
+    ).rejects.toBeInstanceOf(WalletApiError)
+  })
+
+  it('rejects a positions response cancelled while decoding JSON', async () => {
+    const controller = new AbortController()
+    let resolveJson!: (value: unknown) => void
+    const json = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveJson = resolve
+        }),
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, status: 200, json }),
+    )
+    const result = readPositions('synthetic/portfolio', controller.signal)
+    await vi.waitFor(() => expect(json).toHaveBeenCalledOnce())
+    controller.abort()
+    resolveJson({ positions: [position] })
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

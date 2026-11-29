@@ -271,8 +271,9 @@ function App() {
               <p>
                 Este é o primeiro módulo de uma plataforma de carteira em
                 evolução e usa um cenário informado na tela. A aba Carteira
-                permite salvar classes e metas no ambiente local habilitado;
-                cadastro de ativos e movimentações ainda não estão disponíveis.
+                permite salvar classes e metas, cadastrar ativos sintéticos e
+                registrar compras manuais no ambiente local habilitado. Vendas e
+                cotações ainda não estão disponíveis.
               </p>
               <p className="disclaimer">
                 Simulação educacional, sem recomendação de investimento. Use

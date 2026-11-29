@@ -1,4 +1,9 @@
 import type {
+  CreateAssetRequest,
+  PortfolioAsset,
+  PortfolioPosition,
+  PurchaseRequest,
+  RecordedPurchase,
   SavedPortfolio,
   SaveTargetsRequest,
   WalletSession,
@@ -6,10 +11,12 @@ import type {
 
 export class WalletApiError extends Error {
   readonly status: number
+  readonly code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
     this.name = 'WalletApiError'
   }
 }
@@ -54,6 +61,7 @@ async function request(
     controller.abort()
   }, 30000)
   try {
+    controller.signal.throwIfAborted()
     const response = await fetch(path, {
       ...options,
       signal: controller.signal,
@@ -61,23 +69,37 @@ async function request(
       cache: 'no-store',
       headers: { Accept: 'application/json', ...options.headers },
     })
-    if (controller.signal.aborted)
-      throw new DOMException('Request cancelled', 'AbortError')
+    controller.signal.throwIfAborted()
     if (!response.ok) {
-      if (response.status === 422) {
+      if (response.status === 409 || response.status === 422) {
         const problem: unknown = await response.json().catch(() => null)
-        if (controller.signal.aborted)
-          throw new DOMException('Request cancelled', 'AbortError')
-        const reason =
-          isObject(problem) && problem.field === 'name' ? problem.code : null
-        throw new WalletApiError(
-          422,
-          reason === 'duplicate'
-            ? 'Já existe uma carteira com esse nome. Escolha outro nome.'
-            : reason === 'limit'
-              ? 'Você atingiu o limite de 100 carteiras.'
-              : 'Confira os dados da carteira e as metas antes de salvar novamente.',
-        )
+        controller.signal.throwIfAborted()
+        if (response.status === 409 && isObject(problem)) {
+          if (problem.code === 'allocation-class-in-use')
+            throw new WalletApiError(
+              409,
+              'Mantenha nas metas as classes que possuem ativos cadastrados.',
+              problem.code,
+            )
+          if (problem.code === 'idempotency-conflict')
+            throw new WalletApiError(
+              409,
+              'Esta tentativa já foi usada para outra compra. Confira as posições antes de alterar os dados e enviar de novo.',
+              problem.code,
+            )
+        }
+        if (response.status === 422) {
+          const reason =
+            isObject(problem) && problem.field === 'name' ? problem.code : null
+          throw new WalletApiError(
+            422,
+            reason === 'duplicate'
+              ? 'Já existe uma carteira com esse nome. Escolha outro nome.'
+              : reason === 'limit'
+                ? 'Você atingiu o limite de 100 carteiras.'
+                : 'Confira os dados da carteira e as metas antes de salvar novamente.',
+          )
+        }
       }
       const messages: Record<number, string> = {
         400: 'Confira os dados informados e tente novamente.',
@@ -93,7 +115,9 @@ async function request(
       )
     }
     if (response.status === 204) return null
-    return await response.json()
+    const value: unknown = await response.json()
+    controller.signal.throwIfAborted()
+    return value
   } catch (error) {
     if (options.signal?.aborted)
       throw new DOMException('Request cancelled', 'AbortError')
@@ -125,6 +149,7 @@ async function mutate(
   method: 'POST' | 'PUT',
   signal: AbortSignal,
   body?: unknown,
+  headers?: Record<string, string>,
 ) {
   const csrf = await request('/api/v1/csrf', { signal })
   if (
@@ -138,11 +163,113 @@ async function mutate(
     method,
     signal,
     headers: {
+      ...headers,
       'Content-Type': 'application/json',
       [csrf.headerName]: csrf.token,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
+}
+
+function isAssetDetails(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.name === 'string' &&
+    (value.code === null || typeof value.code === 'string') &&
+    typeof value.allocationClassId === 'string' &&
+    typeof value.allocationClassName === 'string'
+  )
+}
+
+function isDecimal(value: unknown, maxScale: number): boolean {
+  if (typeof value !== 'string') return false
+  const match = /^[0-9]+(?:\.([0-9]+))?$/.exec(value)
+  return match !== null && (match[1]?.length ?? 0) <= maxScale
+}
+
+function isPosition(value: unknown): value is PortfolioPosition {
+  return (
+    isObject(value) &&
+    typeof value.assetId === 'string' &&
+    isAssetDetails(value) &&
+    isDecimal(value.quantity, 10) &&
+    isDecimal(value.totalCost, 2) &&
+    (value.averagePrice === null || isDecimal(value.averagePrice, 8))
+  )
+}
+
+function isPurchase(
+  value: unknown,
+  assetId: string,
+): value is RecordedPurchase {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    value.assetId === assetId &&
+    typeof value.tradeDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.tradeDate) &&
+    isDecimal(value.quantity, 10) &&
+    isDecimal(value.unitPrice, 8) &&
+    isDecimal(value.fee, 2) &&
+    isDecimal(value.grossCost, 2) &&
+    typeof value.createdAt === 'string' &&
+    value.createdAt.endsWith('Z') &&
+    Number.isFinite(Date.parse(value.createdAt))
+  )
+}
+
+export async function createAsset(
+  portfolioId: string,
+  body: CreateAssetRequest,
+  signal: AbortSignal,
+): Promise<PortfolioAsset> {
+  const value = await mutate(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/assets`,
+    'POST',
+    signal,
+    body,
+  )
+  if (
+    !isObject(value) ||
+    typeof value.id !== 'string' ||
+    !isAssetDetails(value)
+  )
+    return invalidResponse()
+  return value as unknown as PortfolioAsset
+}
+
+export async function readPositions(
+  portfolioId: string,
+  signal: AbortSignal,
+): Promise<PortfolioPosition[]> {
+  const value = await request(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/positions`,
+    { signal },
+  )
+  if (
+    !isObject(value) ||
+    !Array.isArray(value.positions) ||
+    !value.positions.every(isPosition)
+  )
+    return invalidResponse()
+  return value.positions
+}
+
+export async function recordPurchase(
+  portfolioId: string,
+  assetId: string,
+  body: PurchaseRequest,
+  key: string,
+  signal: AbortSignal,
+): Promise<RecordedPurchase> {
+  const value = await mutate(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/assets/${encodeURIComponent(assetId)}/purchases`,
+    'POST',
+    signal,
+    body,
+    { 'Idempotency-Key': key },
+  )
+  if (!isPurchase(value, assetId)) return invalidResponse()
+  return value
 }
 
 export async function readSession(signal: AbortSignal): Promise<WalletSession> {

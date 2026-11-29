@@ -1,0 +1,495 @@
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import {
+  createAsset,
+  readPositions,
+  recordPurchase,
+  WalletApiError,
+} from './api'
+import { emptyHoldingsDraft, purchaseRequest } from './contracts'
+import type {
+  HoldingsDraft,
+  PortfolioPosition,
+  PortfolioTarget,
+} from './contracts'
+
+interface Props {
+  portfolioId: string
+  targets: PortfolioTarget[]
+  draft: HoldingsDraft
+  pending: boolean
+  updateDraft: (update: (current: HoldingsDraft) => HoldingsDraft) => void
+  onSessionExpired: (error: WalletApiError) => void
+  onPortfolioUnavailable: (portfolioId: string, error: WalletApiError) => void
+  verifyPortfolioAccess: (
+    portfolioId: string,
+    error: WalletApiError,
+  ) => Promise<boolean>
+}
+
+interface Positions {
+  portfolioId: string
+  items: PortfolioPosition[]
+  loading: boolean
+  error?: WalletApiError
+}
+
+type Feedback = { error: string } | { notice: string } | null
+
+function asWalletError(failure: unknown) {
+  return failure instanceof WalletApiError
+    ? failure
+    : new WalletApiError(
+        0,
+        'Não foi possível concluir a operação. Tente novamente.',
+      )
+}
+
+function decimalLabel(value: string) {
+  return value.replace('.', ',')
+}
+
+function assetLabel(asset: PortfolioPosition) {
+  return asset.code ? `${asset.name} · ${asset.code}` : asset.name
+}
+
+function HoldingFeedback({ feedback }: { feedback: Feedback }) {
+  if (!feedback) return null
+  return 'error' in feedback ? (
+    <p role="alert" className="wallet-error">
+      {feedback.error}
+    </p>
+  ) : (
+    <p role="status" className="wallet-notice">
+      {feedback.notice}
+    </p>
+  )
+}
+
+export function PortfolioHoldings({
+  portfolioId,
+  targets,
+  draft,
+  pending,
+  updateDraft,
+  onSessionExpired,
+  onPortfolioUnavailable,
+  verifyPortfolioAccess,
+}: Props) {
+  const [loaded, setLoaded] = useState<Positions | null>(null)
+  const [pendingMutation, setPendingMutation] = useState<
+    'asset' | 'purchase' | null
+  >(null)
+  const [assetFeedback, setAssetFeedback] = useState<Feedback>(null)
+  const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
+  const reading = useRef<AbortController | null>(null)
+  const mutation = useRef<AbortController | null>(null)
+
+  const current = loaded?.portfolioId === portfolioId ? loaded : null
+  const positions = current?.items ?? []
+  const loading = current?.loading ?? true
+
+  function loadPositions() {
+    reading.current?.abort()
+    const controller = new AbortController()
+    reading.current = controller
+    void readPositions(portfolioId, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted)
+          setLoaded({ portfolioId, items, loading: false })
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return
+        const error = asWalletError(failure)
+        if (error.status === 401) {
+          onSessionExpired(error)
+          return
+        }
+        if (error.status === 404) {
+          mutation.current?.abort()
+          onPortfolioUnavailable(portfolioId, error)
+          return
+        }
+        setLoaded((previous) => ({
+          portfolioId,
+          items: previous?.portfolioId === portfolioId ? previous.items : [],
+          loading: false,
+          error,
+        }))
+      },
+    )
+  }
+
+  function reloadPositions() {
+    setLoaded((previous) => ({
+      portfolioId,
+      items: previous?.portfolioId === portfolioId ? previous.items : [],
+      loading: true,
+    }))
+    loadPositions()
+  }
+
+  const loadSelectedPortfolio = useEffectEvent(loadPositions)
+  useEffect(() => {
+    loadSelectedPortfolio()
+  }, [portfolioId])
+
+  useLayoutEffect(
+    () => () => {
+      reading.current?.abort()
+      mutation.current?.abort()
+      mutation.current = null
+    },
+    [portfolioId],
+  )
+
+  async function submit(
+    kind: 'asset' | 'purchase',
+    action: (signal: AbortSignal) => Promise<string>,
+  ) {
+    if (pending || mutation.current) return
+    const controller = new AbortController()
+    mutation.current = controller
+    const setFeedback =
+      kind === 'asset' ? setAssetFeedback : setPurchaseFeedback
+    setPendingMutation(kind)
+    setFeedback(null)
+    try {
+      const notice = await action(controller.signal)
+      if (controller.signal.aborted) return
+      setFeedback({ notice })
+      reloadPositions()
+    } catch (failure) {
+      if (controller.signal.aborted) return
+      const error = asWalletError(failure)
+      if (error.status === 401) {
+        onSessionExpired(error)
+      } else if (error.status === 404) {
+        reading.current?.abort()
+        const hasAccess = await verifyPortfolioAccess(portfolioId, error)
+        if (!hasAccess || controller.signal.aborted) return
+        setFeedback({
+          error:
+            kind === 'asset'
+              ? 'A classe do ativo não está disponível. Confira as classes salvas.'
+              : 'O ativo da compra não está disponível. Confira as posições.',
+        })
+        reloadPositions()
+      } else {
+        setFeedback({ error: error.message })
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        mutation.current = null
+        setPendingMutation(null)
+      }
+    }
+  }
+
+  function editAsset(change: Partial<HoldingsDraft['asset']>) {
+    updateDraft((previous) => ({
+      ...previous,
+      asset: { ...previous.asset, ...change },
+    }))
+    setAssetFeedback(null)
+  }
+
+  function editPurchase(
+    change: Partial<Omit<HoldingsDraft['purchase'], 'key'>>,
+  ) {
+    updateDraft((previous) => ({
+      ...previous,
+      purchase: { ...previous.purchase, ...change, key: null },
+    }))
+    setPurchaseFeedback(null)
+  }
+
+  const { asset, purchase } = draft
+  const classSelected = targets.some(({ id }) => id === asset.allocationClassId)
+  const assetSelected = positions.some(
+    ({ assetId }) => assetId === purchase.assetId,
+  )
+  const assetReady = asset.name.trim() !== '' && classSelected
+  const purchaseReady =
+    assetSelected &&
+    purchase.tradeDate !== '' &&
+    purchase.quantity.trim() !== '' &&
+    purchase.unitPrice.trim() !== ''
+  const formsDisabled = pending || pendingMutation !== null
+
+  return (
+    <section
+      className="wallet-panel wallet-holdings"
+      aria-labelledby="wallet-holdings-title"
+    >
+      <p className="eyebrow">03 / Registrar</p>
+      <h2 id="wallet-holdings-title">Ativos, compras e posições</h2>
+      <div className="wallet-holdings-forms">
+        <form
+          aria-labelledby="wallet-asset-title"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!assetReady) return
+            void submit('asset', async (signal) => {
+              const created = await createAsset(
+                portfolioId,
+                {
+                  name: asset.name.trim(),
+                  code: asset.code.trim() || null,
+                  allocationClassId: asset.allocationClassId,
+                },
+                signal,
+              )
+              if (!signal.aborted)
+                updateDraft((previous) => ({
+                  asset: emptyHoldingsDraft.asset,
+                  purchase: previous.purchase.assetId
+                    ? previous.purchase
+                    : { ...previous.purchase, assetId: created.id, key: null },
+                }))
+              return 'Ativo cadastrado.'
+            })
+          }}
+        >
+          <h3 id="wallet-asset-title">Cadastrar ativo</h3>
+          <fieldset disabled={formsDisabled || targets.length === 0}>
+            <label>
+              Nome do ativo
+              <input
+                value={asset.name}
+                maxLength={120}
+                required
+                onChange={(event) => editAsset({ name: event.target.value })}
+              />
+            </label>
+            <label>
+              Código manual (opcional)
+              <input
+                value={asset.code}
+                maxLength={32}
+                onChange={(event) => editAsset({ code: event.target.value })}
+              />
+            </label>
+            <label>
+              Classe do ativo
+              <select
+                value={classSelected ? asset.allocationClassId : ''}
+                required
+                onChange={(event) =>
+                  editAsset({ allocationClassId: event.target.value })
+                }
+              >
+                <option value="" disabled>
+                  Selecione uma classe
+                </option>
+                {targets.map((target) => (
+                  <option key={target.id} value={target.id}>
+                    {target.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="wallet-primary"
+              disabled={!assetReady}
+            >
+              Cadastrar ativo
+            </button>
+          </fieldset>
+          {targets.length === 0 && (
+            <p className="wallet-hint">
+              Salve ao menos uma classe nas metas para cadastrar um ativo.
+            </p>
+          )}
+          {pendingMutation === 'asset' && (
+            <p role="status" className="wallet-notice">
+              Cadastrando ativo…
+            </p>
+          )}
+          <HoldingFeedback feedback={assetFeedback} />
+        </form>
+
+        <form
+          aria-labelledby="wallet-purchase-title"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!purchaseReady || loading) return
+            void submit('purchase', async (signal) => {
+              const key = purchase.key ?? crypto.randomUUID()
+              updateDraft((previous) => ({
+                ...previous,
+                purchase: { ...previous.purchase, key },
+              }))
+              const recorded = await recordPurchase(
+                portfolioId,
+                purchase.assetId,
+                purchaseRequest(purchase),
+                key,
+                signal,
+              )
+              if (!signal.aborted)
+                updateDraft((previous) => ({
+                  ...previous,
+                  purchase: {
+                    ...emptyHoldingsDraft.purchase,
+                    assetId: recorded.assetId,
+                  },
+                }))
+              return `Compra registrada. Custo bruto de R$ ${decimalLabel(recorded.grossCost)}.`
+            })
+          }}
+        >
+          <h3 id="wallet-purchase-title">Registrar compra</h3>
+          <fieldset
+            className="wallet-purchase-fields"
+            disabled={formsDisabled || positions.length === 0}
+          >
+            <label className="wallet-purchase-asset">
+              Ativo da compra
+              <select
+                value={assetSelected ? purchase.assetId : ''}
+                required
+                onChange={(event) =>
+                  editPurchase({ assetId: event.target.value })
+                }
+              >
+                <option value="" disabled>
+                  Selecione um ativo
+                </option>
+                {positions.map((position) => (
+                  <option key={position.assetId} value={position.assetId}>
+                    {assetLabel(position)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Data da compra
+              <input
+                type="date"
+                value={purchase.tradeDate}
+                required
+                onChange={(event) =>
+                  editPurchase({ tradeDate: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Quantidade
+              <input
+                inputMode="decimal"
+                value={purchase.quantity}
+                required
+                onChange={(event) =>
+                  editPurchase({ quantity: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Preço unitário (R$)
+              <input
+                inputMode="decimal"
+                value={purchase.unitPrice}
+                required
+                onChange={(event) =>
+                  editPurchase({ unitPrice: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Taxa (R$)
+              <input
+                inputMode="decimal"
+                value={purchase.fee}
+                onChange={(event) => editPurchase({ fee: event.target.value })}
+              />
+            </label>
+            <p className="wallet-hint">
+              Use vírgula ou ponto para os decimais, sem separar milhares. A
+              taxa é opcional. Compras registradas não podem ser editadas.
+            </p>
+            <button
+              type="submit"
+              className="wallet-primary"
+              disabled={loading || !purchaseReady}
+            >
+              Registrar compra
+            </button>
+          </fieldset>
+          {pendingMutation === 'purchase' && (
+            <p
+              role="status"
+              aria-label="Envio de compra"
+              className="wallet-notice"
+            >
+              Registrando compra…
+            </p>
+          )}
+          <HoldingFeedback feedback={purchaseFeedback} />
+        </form>
+      </div>
+
+      <div className="wallet-positions">
+        <div className="wallet-positions-header">
+          <h3>Posições</h3>
+          <button
+            type="button"
+            disabled={pending || loading}
+            onClick={reloadPositions}
+          >
+            Recarregar posições
+          </button>
+        </div>
+        {loading && (
+          <p role="status" className="wallet-notice">
+            Carregando posições…
+          </p>
+        )}
+        {current?.error && (
+          <p role="alert" className="wallet-error">
+            Posições. {current.error.message}
+          </p>
+        )}
+        {!loading && !current?.error && positions.length === 0 && (
+          <p role="status" className="wallet-empty">
+            Nenhum ativo cadastrado nesta carteira.
+          </p>
+        )}
+        {positions.length > 0 && (
+          <ul className="wallet-position-list">
+            {positions.map((position) => (
+              <li key={position.assetId}>
+                <h4>{assetLabel(position)}</h4>
+                <p>{position.allocationClassName}</p>
+                <dl>
+                  <div>
+                    <dt>Quantidade</dt>
+                    <dd>{decimalLabel(position.quantity)}</dd>
+                  </div>
+                  <div>
+                    <dt>Custo total</dt>
+                    <dd>R$ {decimalLabel(position.totalCost)}</dd>
+                  </div>
+                  <div>
+                    <dt>Preço médio</dt>
+                    <dd>
+                      {position.averagePrice === null
+                        ? 'Sem compras'
+                        : `R$ ${decimalLabel(position.averagePrice)}`}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}

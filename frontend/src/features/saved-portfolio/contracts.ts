@@ -39,6 +39,67 @@ export interface SaveTargetsRequest {
   }>
 }
 
+interface HoldingAsset {
+  name: string
+  code: string | null
+  allocationClassId: string
+  allocationClassName: string
+}
+
+export type CreateAssetRequest = Omit<HoldingAsset, 'allocationClassName'>
+
+export interface PortfolioAsset extends HoldingAsset {
+  id: string
+}
+
+export interface PurchaseRequest {
+  tradeDate: string
+  quantity: string
+  unitPrice: string
+  fee: string
+}
+
+export interface RecordedPurchase extends PurchaseRequest {
+  id: string
+  assetId: string
+  grossCost: string
+  createdAt: string
+}
+
+export interface PortfolioPosition extends HoldingAsset {
+  assetId: string
+  quantity: string
+  totalCost: string
+  averagePrice: string | null
+}
+
+export interface HoldingsDraft {
+  asset: Omit<CreateAssetRequest, 'code'> & { code: string }
+  purchase: PurchaseRequest & { assetId: string; key: string | null }
+}
+
+export const emptyHoldingsDraft: HoldingsDraft = {
+  asset: { name: '', code: '', allocationClassId: '' },
+  purchase: {
+    assetId: '',
+    tradeDate: '',
+    quantity: '',
+    unitPrice: '',
+    fee: '',
+    key: null,
+  },
+}
+
+export function purchaseRequest(fields: PurchaseRequest): PurchaseRequest {
+  const decimal = (value: string) => value.trim().replace(',', '.')
+  return {
+    tradeDate: fields.tradeDate,
+    quantity: decimal(fields.quantity),
+    unitPrice: decimal(fields.unitPrice),
+    fee: decimal(fields.fee) || '0',
+  }
+}
+
 export function createTargetDraft(portfolio: SavedPortfolio): TargetDraft[] {
   return portfolio.targets
     .toSorted((first, second) => first.displayOrder - second.displayOrder)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { targetsRequest, validateTargets } from './contracts'
+import { purchaseRequest, targetsRequest, validateTargets } from './contracts'
 import type { SavedPortfolio, TargetDraft } from './contracts'
 
 function draft(percentages: string[]): TargetDraft[] {
@@ -43,5 +43,34 @@ describe('saved allocation target validation', () => {
     expect(
       validateTargets(draft(Array.from({ length: 21 }, () => '0'))),
     ).toContain('20 classes')
+  })
+})
+
+describe('manual purchase request', () => {
+  it('normalizes decimal separators without rounding or using binary numbers', () => {
+    expect(
+      purchaseRequest({
+        tradeDate: '2026-11-10',
+        quantity: ' 1,1234567890 ',
+        unitPrice: '20,00000001',
+        fee: '2.00',
+      }),
+    ).toEqual({
+      tradeDate: '2026-11-10',
+      quantity: '1.1234567890',
+      unitPrice: '20.00000001',
+      fee: '2.00',
+    })
+  })
+
+  it('sends an omitted optional fee as a decimal string', () => {
+    expect(
+      purchaseRequest({
+        tradeDate: '2026-11-10',
+        quantity: '1',
+        unitPrice: '20',
+        fee: '',
+      }).fee,
+    ).toBe('0')
   })
 })
