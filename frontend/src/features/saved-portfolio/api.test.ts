@@ -247,6 +247,39 @@ describe('manual holdings API', () => {
     },
   )
 
+  it.each([
+    ['tradeDate', /data da compra.*futura/i],
+    ['quantity', /quantidade.*10 casas decimais/i],
+    ['unitPrice', /preço unitário.*8 casas decimais/i],
+    ['fee', /taxa.*2 casas decimais/i],
+    ['grossCost', /custo bruto.*R\$ 1 bilhão/i],
+    ['unknown', /Confira os dados informados/],
+  ])(
+    'safely describes the purchase validation field %s',
+    async (field, message) => {
+      mutationServer(
+        {
+          code: 'invalid-holdings-request',
+          field,
+          detail: 'private backend detail',
+        },
+        400,
+      )
+      const result = recordPurchase(
+        'synthetic/portfolio',
+        asset.id,
+        amounts,
+        'synthetic-key',
+        new AbortController().signal,
+      )
+      await expect(result).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(message),
+      })
+      await expect(result).rejects.not.toThrow('private backend detail')
+    },
+  )
+
   it('distinguishes a class in use from a stale target version', async () => {
     mutationServer({ code: 'allocation-class-in-use' }, 409)
     await expect(

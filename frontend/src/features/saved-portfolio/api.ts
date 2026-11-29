@@ -47,6 +47,23 @@ function isPortfolio(value: unknown): value is SavedPortfolio {
   )
 }
 
+const purchaseValidationMessages = new Map([
+  [
+    'tradeDate',
+    'Confira a data da compra. Compras com data futura são rejeitadas.',
+  ],
+  ['quantity', 'Informe uma quantidade positiva com até 10 casas decimais.'],
+  ['unitPrice', 'Informe um preço unitário positivo com até 8 casas decimais.'],
+  [
+    'fee',
+    'Informe uma taxa entre zero e R$ 1 milhão, com até 2 casas decimais.',
+  ],
+  [
+    'grossCost',
+    'O custo bruto da compra deve ser de até R$ 1 bilhão. Revise quantidade, preço unitário e taxa.',
+  ],
+])
+
 async function request(
   path: string,
   options: RequestInit = {},
@@ -71,9 +88,18 @@ async function request(
     })
     controller.signal.throwIfAborted()
     if (!response.ok) {
-      if (response.status === 409 || response.status === 422) {
+      if ([400, 409, 422].includes(response.status)) {
         const problem: unknown = await response.json().catch(() => null)
         controller.signal.throwIfAborted()
+        if (
+          response.status === 400 &&
+          isObject(problem) &&
+          problem.code === 'invalid-holdings-request' &&
+          typeof problem.field === 'string'
+        ) {
+          const message = purchaseValidationMessages.get(problem.field)
+          if (message) throw new WalletApiError(400, message)
+        }
         if (response.status === 409 && isObject(problem)) {
           if (problem.code === 'allocation-class-in-use')
             throw new WalletApiError(

@@ -29,6 +29,11 @@ import type {
 import { PortfolioHoldings } from './PortfolioHoldings'
 import './SavedPortfolio.css'
 
+interface PortfolioAccessCheck {
+  controller: AbortController
+  unavailableIds: Set<string>
+}
+
 export function SavedPortfolio({ active = true }: { active?: boolean }) {
   const [session, setSession] = useState<WalletSession | null>(null)
   const [portfolios, setPortfolios] = useState<Portfolio[]>([])
@@ -51,9 +56,10 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
   const previousActive = useRef(active)
   const requestRef = useRef<AbortController | null>(null)
   const operationSettled = useRef<Promise<void> | null>(null)
-  const portfolioCheck = useRef<AbortController | null>(null)
+  const portfolioCheck = useRef<PortfolioAccessCheck | null>(null)
   const requestSequence = useRef(0)
   const selectedId = useRef<string | null>(null)
+  const targetsDirty = useRef(false)
   const targetSequence = useRef(0)
   const targetNameInputs = useRef(new Map<string, HTMLInputElement>())
   const pendingFocusTargetKey = useRef<string | null>(null)
@@ -62,11 +68,16 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
     selectedId.current = portfolio?.id ?? null
     setSelected(portfolio)
     setDraft(portfolio ? createTargetDraft(portfolio) : [])
-    setDirty(false)
+    markTargetsDirty(false)
+  }
+
+  function markTargetsDirty(value: boolean) {
+    targetsDirty.current = value
+    setDirty(value)
   }
 
   function clearPrivateState() {
-    portfolioCheck.current?.abort()
+    portfolioCheck.current?.controller.abort()
     portfolioCheck.current = null
     setPortfolioCheckPending(false)
     setWalletLoaded(false)
@@ -116,10 +127,9 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
           }),
         ),
     )
-    const next =
-      values.find((item) => item.id === selected?.id) ?? values[0] ?? null
-    if (!preserveDraft || !dirty || next?.id !== selected?.id)
-      selectPortfolio(next)
+    const current = values.find((item) => item.id === selectedId.current)
+    if (!preserveDraft || !targetsDirty.current || !current)
+      selectPortfolio(current ?? values[0] ?? null)
   }
 
   function operation(
@@ -169,7 +179,9 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       if (current.authenticated && current.walletAvailable) {
         const values = await readPortfolios(signal)
         if (signal.aborted) return
-        const ownsSelection = values.some((item) => item.id === selected?.id)
+        const ownsSelection = values.some(
+          (item) => item.id === selectedId.current,
+        )
         if (!ownsSelection) {
           setName('')
           setError(null)
@@ -197,6 +209,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
     portfolioId: string,
     failure: WalletApiError,
   ) {
+    portfolioCheck.current?.unavailableIds.add(portfolioId)
     setPortfolios((current) => current.filter(({ id }) => id !== portfolioId))
     setHoldingsDrafts((current) => {
       const next = new Map(current)
@@ -214,28 +227,27 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
     portfolioId: string,
     failure: WalletApiError,
   ): Promise<boolean> {
-    portfolioCheck.current?.abort()
+    portfolioCheck.current?.controller.abort()
     const controller = new AbortController()
-    portfolioCheck.current = controller
+    const check = { controller, unavailableIds: new Set<string>() }
+    portfolioCheck.current = check
     setPortfolioCheckPending(true)
     try {
       // Reconcile access after an independent wallet write has settled.
       await operationSettled.current
       if (controller.signal.aborted) return false
-      const values = await readPortfolios(controller.signal)
+      const snapshot = await readPortfolios(controller.signal)
       if (controller.signal.aborted) return false
-      const owned = values.find(({ id }) => id === portfolioId)
-      if (!owned) {
-        removeUnavailablePortfolio(portfolioId, failure)
-        return false
+      // A position 404 received while this list is pending is newer evidence.
+      const values = snapshot.filter(({ id }) => !check.unavailableIds.has(id))
+      const selection = selectedId.current
+      applyPortfolios(values, true)
+      if (selection !== null && !values.some(({ id }) => id === selection)) {
+        setName('')
+        setNotice('')
+        setError(failure)
       }
-      setPortfolios((current) =>
-        current.map((portfolio) =>
-          portfolio.id === portfolioId ? owned : portfolio,
-        ),
-      )
-      if (selectedId.current === portfolioId && !dirty) selectPortfolio(owned)
-      return true
+      return values.some(({ id }) => id === portfolioId)
     } catch (error) {
       if (controller.signal.aborted) return false
       if (error instanceof WalletApiError && error.status === 401)
@@ -253,7 +265,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       }
       return false
     } finally {
-      if (portfolioCheck.current === controller) {
+      if (portfolioCheck.current === check) {
         portfolioCheck.current = null
         setPortfolioCheckPending(false)
       }
@@ -327,7 +339,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       requestSequence.current += 1
       controller.abort()
       requestRef.current?.abort()
-      portfolioCheck.current?.abort()
+      portfolioCheck.current?.controller.abort()
     }
   }, [])
 
@@ -377,7 +389,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       ...current,
       { key, id: null, name: '', percentage: '0' },
     ])
-    setDirty(true)
+    markTargetsDirty(true)
     setNotice('')
   }
 
@@ -385,7 +397,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
     pendingFocusTargetKey.current =
       draft[index + 1]?.key ?? draft[index - 1]?.key ?? null
     setDraft((current) => current.filter((target) => target.key !== key))
-    setDirty(true)
+    markTargetsDirty(true)
     setNotice('')
   }
 
@@ -395,7 +407,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
         target.key === key ? { ...target, ...changes } : target,
       ),
     )
-    setDirty(true)
+    markTargetsDirty(true)
     setNotice('')
     setError(null)
   }

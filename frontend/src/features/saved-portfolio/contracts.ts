@@ -74,12 +74,15 @@ export interface PortfolioPosition extends HoldingAsset {
 }
 
 export interface HoldingsDraft {
-  asset: Omit<CreateAssetRequest, 'code'> & { code: string }
+  asset: Omit<CreateAssetRequest, 'code'> & {
+    code: string
+    outcomeUncertain: boolean
+  }
   purchase: PurchaseRequest & { assetId: string; key: string | null }
 }
 
 export const emptyHoldingsDraft: HoldingsDraft = {
-  asset: { name: '', code: '', allocationClassId: '' },
+  asset: { name: '', code: '', allocationClassId: '', outcomeUncertain: false },
   purchase: {
     assetId: '',
     tradeDate: '',

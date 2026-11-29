@@ -93,6 +93,22 @@ export function PortfolioHoldings({
   const current = loaded?.portfolioId === portfolioId ? loaded : null
   const positions = current?.items ?? []
   const loading = current?.loading ?? true
+  const classNames = new Map(targets.map(({ id, name }) => [id, name]))
+  const labelCounts = new Map<string, number>()
+  const positionDetails = positions.map((position) => {
+    const name = assetLabel(position)
+    const className =
+      classNames.get(position.allocationClassId) ?? 'Classe indisponível'
+    const optionLabel = `${name} · ${className}`
+    labelCounts.set(optionLabel, (labelCounts.get(optionLabel) ?? 0) + 1)
+    return { position, name, className, optionLabel }
+  })
+
+  function reference(optionLabel: string, assetId: string) {
+    return (labelCounts.get(optionLabel) ?? 0) > 1
+      ? `Referência ${assetId}`
+      : null
+  }
 
   function loadPositions() {
     reading.current?.abort()
@@ -167,6 +183,16 @@ export function PortfolioHoldings({
     } catch (failure) {
       if (controller.signal.aborted) return
       const error = asWalletError(failure)
+      if (kind === 'asset') {
+        if (error.status === 0 || error.status >= 500) {
+          reloadPositions()
+          return
+        }
+        updateDraft((previous) => ({
+          ...previous,
+          asset: { ...previous.asset, outcomeUncertain: false },
+        }))
+      }
       if (error.status === 401) {
         onSessionExpired(error)
       } else if (error.status === 404) {
@@ -221,6 +247,34 @@ export function PortfolioHoldings({
     purchase.quantity.trim() !== '' &&
     purchase.unitPrice.trim() !== ''
   const formsDisabled = pending || pendingMutation !== null
+  const needsAssetRetry = asset.outcomeUncertain && pendingMutation !== 'asset'
+
+  function submitAsset() {
+    if (!assetReady) return
+    void submit('asset', async (signal) => {
+      updateDraft((previous) => ({
+        ...previous,
+        asset: { ...previous.asset, outcomeUncertain: true },
+      }))
+      const created = await createAsset(
+        portfolioId,
+        {
+          name: asset.name.trim(),
+          code: asset.code.trim() || null,
+          allocationClassId: asset.allocationClassId,
+        },
+        signal,
+      )
+      if (!signal.aborted)
+        updateDraft((previous) => ({
+          asset: emptyHoldingsDraft.asset,
+          purchase: previous.purchase.assetId
+            ? previous.purchase
+            : { ...previous.purchase, assetId: created.id, key: null },
+        }))
+      return 'Ativo cadastrado.'
+    })
+  }
 
   return (
     <section
@@ -234,26 +288,7 @@ export function PortfolioHoldings({
           aria-labelledby="wallet-asset-title"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!assetReady) return
-            void submit('asset', async (signal) => {
-              const created = await createAsset(
-                portfolioId,
-                {
-                  name: asset.name.trim(),
-                  code: asset.code.trim() || null,
-                  allocationClassId: asset.allocationClassId,
-                },
-                signal,
-              )
-              if (!signal.aborted)
-                updateDraft((previous) => ({
-                  asset: emptyHoldingsDraft.asset,
-                  purchase: previous.purchase.assetId
-                    ? previous.purchase
-                    : { ...previous.purchase, assetId: created.id, key: null },
-                }))
-              return 'Ativo cadastrado.'
-            })
+            if (!asset.outcomeUncertain) submitAsset()
           }}
         >
           <h3 id="wallet-asset-title">Cadastrar ativo</h3>
@@ -294,13 +329,24 @@ export function PortfolioHoldings({
                 ))}
               </select>
             </label>
-            <button
-              type="submit"
-              className="wallet-primary"
-              disabled={!assetReady}
-            >
-              Cadastrar ativo
-            </button>
+            {needsAssetRetry ? (
+              <button
+                type="button"
+                className="wallet-primary"
+                disabled={!assetReady || loading}
+                onClick={submitAsset}
+              >
+                Tentar cadastrar novamente
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="wallet-primary"
+                disabled={!assetReady}
+              >
+                Cadastrar ativo
+              </button>
+            )}
           </fieldset>
           {targets.length === 0 && (
             <p className="wallet-hint">
@@ -310,6 +356,12 @@ export function PortfolioHoldings({
           {pendingMutation === 'asset' && (
             <p role="status" className="wallet-notice">
               Cadastrando ativo…
+            </p>
+          )}
+          {needsAssetRetry && (
+            <p role="alert" className="wallet-error">
+              O ativo pode ter sido criado. Confira as posições antes de tentar
+              cadastrar novamente.
             </p>
           )}
           <HoldingFeedback feedback={assetFeedback} />
@@ -362,11 +414,14 @@ export function PortfolioHoldings({
                 <option value="" disabled>
                   Selecione um ativo
                 </option>
-                {positions.map((position) => (
-                  <option key={position.assetId} value={position.assetId}>
-                    {assetLabel(position)}
-                  </option>
-                ))}
+                {positionDetails.map(({ position, optionLabel }) => {
+                  const id = reference(optionLabel, position.assetId)
+                  return (
+                    <option key={position.assetId} value={position.assetId}>
+                      {id ? `${optionLabel} · ${id}` : optionLabel}
+                    </option>
+                  )
+                })}
               </select>
             </label>
             <label>
@@ -463,30 +518,36 @@ export function PortfolioHoldings({
         )}
         {positions.length > 0 && (
           <ul className="wallet-position-list">
-            {positions.map((position) => (
-              <li key={position.assetId}>
-                <h4>{assetLabel(position)}</h4>
-                <p>{position.allocationClassName}</p>
-                <dl>
-                  <div>
-                    <dt>Quantidade</dt>
-                    <dd>{decimalLabel(position.quantity)}</dd>
-                  </div>
-                  <div>
-                    <dt>Custo total</dt>
-                    <dd>R$ {decimalLabel(position.totalCost)}</dd>
-                  </div>
-                  <div>
-                    <dt>Preço médio</dt>
-                    <dd>
-                      {position.averagePrice === null
-                        ? 'Sem compras'
-                        : `R$ ${decimalLabel(position.averagePrice)}`}
-                    </dd>
-                  </div>
-                </dl>
-              </li>
-            ))}
+            {positionDetails.map(
+              ({ position, name, className, optionLabel }) => {
+                const id = reference(optionLabel, position.assetId)
+                return (
+                  <li key={position.assetId}>
+                    <h4>{name}</h4>
+                    <p>{className}</p>
+                    {id && <p>{id}</p>}
+                    <dl>
+                      <div>
+                        <dt>Quantidade</dt>
+                        <dd>{decimalLabel(position.quantity)}</dd>
+                      </div>
+                      <div>
+                        <dt>Custo total</dt>
+                        <dd>R$ {decimalLabel(position.totalCost)}</dd>
+                      </div>
+                      <div>
+                        <dt>Preço médio</dt>
+                        <dd>
+                          {position.averagePrice === null
+                            ? 'Sem compras'
+                            : `R$ ${decimalLabel(position.averagePrice)}`}
+                        </dd>
+                      </div>
+                    </dl>
+                  </li>
+                )
+              },
+            )}
           </ul>
         )}
       </div>

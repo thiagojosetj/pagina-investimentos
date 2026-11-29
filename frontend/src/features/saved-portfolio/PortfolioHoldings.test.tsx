@@ -58,6 +58,8 @@ const purchase = {
 
 function server(initial: PortfolioPosition[] = [position]) {
   let positions = initial
+  let savedTargets = classes
+  let version = 0
   const state = { authenticated: true }
   const positionRequest = vi.fn(async (_options: RequestInit) =>
     Response.json({ positions }),
@@ -100,15 +102,27 @@ function server(initial: PortfolioPosition[] = [position]) {
               id: portfolioId,
               name: 'Carteira de teste',
               currency: 'BRL',
-              version: 0,
+              version,
               createdAt: '2026-01-01T00:00:00Z',
               updatedAt: '2026-01-01T00:00:00Z',
-              targets: classes,
+              targets: savedTargets,
             },
           ],
         })
       case `${base}/positions`:
         return positionRequest(options)
+      case `${base}/targets`:
+        savedTargets = JSON.parse(String(options.body)).targets
+        version += 1
+        return Response.json({
+          id: portfolioId,
+          name: 'Carteira de teste',
+          currency: 'BRL',
+          version,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          targets: savedTargets,
+        })
       case `${base}/assets`:
         return assetRequest(options)
       case `${base}/assets/${assetId}/purchases`:
@@ -150,6 +164,126 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('distinguishes assets with the same name by class and provides the UUID when class also matches', async () => {
+    const first = {
+      ...position,
+      code: null,
+      assetId: 'e8444504-7b18-477c-b15b-aae016a4aa11',
+    }
+    const second = { ...first, assetId: 'e8444504-7b18-477c-b15b-aae016a4aa22' }
+    const otherClass = {
+      ...first,
+      assetId: 'e8444504-7b18-477c-b15b-aae016a4aa33',
+      allocationClassId: 'class-a',
+      allocationClassName: 'Classe A',
+    }
+    server([first, second, otherClass])
+    render(<SavedPortfolio />)
+    const menu = within(await screen.findByLabelText('Ativo da compra'))
+    const firstOption = await menu.findByRole('option', {
+      name: `Ativo sintético · Classe B · Referência ${first.assetId}`,
+    })
+    expect(firstOption).toHaveValue(first.assetId)
+    expect(
+      menu.getByRole('option', {
+        name: `Ativo sintético · Classe B · Referência ${second.assetId}`,
+      }),
+    ).toHaveValue(second.assetId)
+    expect(
+      menu.getByRole('option', { name: 'Ativo sintético · Classe A' }),
+    ).toHaveValue(otherClass.assetId)
+    for (const asset of [first, second]) {
+      const reference = screen.getByText(`Referência ${asset.assetId}`, {
+        selector: 'li p',
+      })
+      expect(reference).toBeVisible()
+      expect(
+        within(reference.closest('li')!).getByText('Classe B'),
+      ).toBeVisible()
+    }
+  })
+
+  it('shows current saved class names by ID after swapping names while positions still carry the older labels', async () => {
+    const other = {
+      ...position,
+      name: 'Segundo ativo sintético',
+      assetId: 'synthetic-other-asset',
+      allocationClassId: 'class-a',
+      allocationClassName: 'Classe A',
+    }
+    server([position, other])
+    render(<SavedPortfolio />)
+    const firstPosition = (
+      await screen.findByRole('heading', { name: /Ativo sintético · EXEMPLO/ })
+    ).closest('li')!
+    const secondPosition = screen
+      .getByRole('heading', { name: /Segundo ativo sintético/ })
+      .closest('li')!
+    change('Nome da classe 1', 'Classe B')
+    change('Nome da classe 2', 'Classe A')
+    fireEvent.click(button('Salvar metas'))
+    await screen.findByText(/Metas salvas\./)
+    expect(within(firstPosition).getByText('Classe A')).toBeVisible()
+    expect(within(secondPosition).getByText('Classe B')).toBeVisible()
+    expect(
+      screen.getByRole('option', {
+        name: /Ativo sintético · EXEMPLO · Classe A/,
+      }),
+    ).toHaveValue(assetId)
+  })
+
+  it('reloads positions after a lost asset creation response and requires an explicit retry', async () => {
+    const { assetRequest, positionRequest, setPositions } = server([])
+    assetRequest.mockImplementationOnce(async () => {
+      setPositions([emptyPosition])
+      throw new TypeError('Simulated lost response after create')
+    })
+    render(<SavedPortfolio />)
+    await screen.findByText('Nenhum ativo cadastrado nesta carteira.')
+    change('Nome do ativo', position.name)
+    change('Código manual (opcional)', 'EXEMPLO')
+    change('Classe do ativo', 'class-b')
+    fireEvent.click(button('Cadastrar ativo'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /ativo pode ter sido criado.*posições/,
+    )
+    expect(
+      await screen.findByRole('heading', { name: /Ativo sintético · EXEMPLO/ }),
+    ).toBeVisible()
+    expect(positionRequest).toHaveBeenCalledTimes(2)
+    expect(assetRequest).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Nome do ativo')).toHaveValue(position.name)
+    const form = screen.getByRole('form', { name: 'Cadastrar ativo' })
+    fireEvent.submit(form)
+    expect(assetRequest).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Ativo cadastrado.')).not.toBeInTheDocument()
+    fireEvent.click(button('Tentar cadastrar novamente'))
+    expect(await screen.findByText('Ativo cadastrado.')).toBeVisible()
+    expect(assetRequest).toHaveBeenCalledTimes(2)
+  })
+
+  it('identifies the invalid purchase field and preserves the input', async () => {
+    const { purchaseRequest } = server()
+    purchaseRequest.mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'invalid-holdings-request',
+          field: 'tradeDate',
+          detail: 'Internal detail',
+        },
+        { status: 400 },
+      ),
+    )
+    render(<SavedPortfolio />)
+    await fillPurchase()
+    change('Data da compra', '2099-11-10')
+    fireEvent.click(button('Registrar compra'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /data da compra.*futura/i,
+    )
+    expect(screen.getByLabelText('Data da compra')).toHaveValue('2099-11-10')
+  })
+
   it('shows an empty wallet, creates an asset in the selected class, and reloads its zero position', async () => {
     const { assetRequest } = server([])
     render(<SavedPortfolio />)
