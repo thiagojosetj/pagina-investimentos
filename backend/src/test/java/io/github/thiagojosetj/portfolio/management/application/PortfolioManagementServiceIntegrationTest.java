@@ -7,6 +7,8 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 import io.github.thiagojosetj.portfolio.TestcontainersConfiguration;
+import io.github.thiagojosetj.portfolio.holdings.application.ClassInUseException;
+import io.github.thiagojosetj.portfolio.holdings.application.PortfolioHoldingsService;
 import io.github.thiagojosetj.portfolio.management.domain.AllocationTargetDefinition;
 import io.github.thiagojosetj.portfolio.management.domain.AllocationTargetUpdate;
 import io.github.thiagojosetj.portfolio.management.domain.PortfolioValidationException;
@@ -21,8 +23,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +49,8 @@ class PortfolioManagementServiceIntegrationTest {
   @Autowired PortfolioManagementService service;
 
   @Autowired JdbcTemplate jdbcTemplate;
+
+  @Autowired PortfolioHoldingsService holdings;
 
   @Autowired PlatformTransactionManager transactionManager;
 
@@ -721,6 +727,114 @@ class PortfolioManagementServiceIntegrationTest {
       } finally {
         executor.shutdownNow();
       }
+    }
+  }
+
+  @Test
+  void rollsBackTargetsAndVersionWhenTheAssetInsertWinsTheRemovalRace() throws Exception {
+    UUID owner = insertSyntheticUser("Usuário sintético");
+    PortfolioView before = createBalancedPortfolio(owner);
+    UUID classId = before.allocationTargets().getLast().id();
+    var transaction = new TransactionTemplate(transactionManager);
+    var losingPid = new CompletableFuture<Integer>();
+
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      Future<Object> outcome =
+          transaction.execute(
+              status -> {
+                holdings.createAsset(owner, before.id(), classId, "Ativo sintético", null);
+                var loser =
+                    executor.submit(
+                        () ->
+                            runRaceLoser(
+                                transaction,
+                                losingPid,
+                                () -> service.replaceAllocationTargets(removeLastClass(before))));
+                awaitBlockedByCurrentTransaction(losingPid);
+                return loser;
+              });
+      assertThat(outcome.get(10, TimeUnit.SECONDS)).isInstanceOf(ClassInUseException.class);
+      assertThat(service.findPortfolio(owner, before.id())).isEqualTo(before);
+      assertThat(holdings.findPositions(owner, before.id())).hasSize(1);
+    } finally {
+      jdbcTemplate.update("DELETE FROM portfolio_asset WHERE portfolio_id = ?", before.id());
+    }
+  }
+
+  @Test
+  void returnsUniformNotFoundAndKeepsTheDatabaseValidWhenTheClassDeletionWins() throws Exception {
+    UUID owner = insertSyntheticUser("Usuário sintético");
+    PortfolioView before = createBalancedPortfolio(owner);
+    UUID classId = before.allocationTargets().getLast().id();
+    var transaction = new TransactionTemplate(transactionManager);
+    var losingPid = new CompletableFuture<Integer>();
+
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      Future<Object> outcome =
+          transaction.execute(
+              status -> {
+                service.replaceAllocationTargets(removeLastClass(before));
+                var loser =
+                    executor.submit(
+                        () ->
+                            runRaceLoser(
+                                transaction,
+                                losingPid,
+                                () ->
+                                    holdings.createAsset(
+                                        owner, before.id(), classId, "Ativo sintético", null)));
+                awaitBlockedByCurrentTransaction(losingPid);
+                return loser;
+              });
+      assertThat(outcome.get(10, TimeUnit.SECONDS)).isInstanceOf(PortfolioNotFoundException.class);
+      PortfolioView after = service.findPortfolio(owner, before.id());
+      assertThat(after.version()).isEqualTo(before.version() + 1);
+      assertThat(after.allocationTargets())
+          .extracting(PortfolioView.AllocationTargetView::id)
+          .containsExactly(before.allocationTargets().getFirst().id());
+      assertThat(holdings.findPositions(owner, before.id())).isEmpty();
+    }
+  }
+
+  private ReplaceAllocationTargetsCommand removeLastClass(PortfolioView before) {
+    var retained = before.allocationTargets().getFirst();
+    return new ReplaceAllocationTargetsCommand(
+        before.ownerUserId(),
+        before.id(),
+        before.version(),
+        List.of(update(retained.id(), retained.name(), "100")));
+  }
+
+  private Object runRaceLoser(
+      TransactionTemplate transaction,
+      CompletableFuture<Integer> pid,
+      java.util.function.Supplier<Object> action) {
+    try {
+      return transaction.execute(
+          status -> {
+            pid.complete(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+            return action.get();
+          });
+    } catch (ClassInUseException | PortfolioNotFoundException exception) {
+      return exception;
+    }
+  }
+
+  private void awaitBlockedByCurrentTransaction(CompletableFuture<Integer> losingPid) {
+    try {
+      int pid = losingPid.get(10, TimeUnit.SECONDS);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (System.nanoTime() < deadline) {
+        if (Boolean.TRUE.equals(
+            jdbcTemplate.queryForObject(
+                "SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))", Boolean.class, pid))) {
+          return;
+        }
+        Thread.sleep(10);
+      }
+      throw new AssertionError("A transação concorrente não aguardou o lock esperado.");
+    } catch (Exception exception) {
+      throw new IllegalStateException("Falha na coordenação da corrida sintética.", exception);
     }
   }
 

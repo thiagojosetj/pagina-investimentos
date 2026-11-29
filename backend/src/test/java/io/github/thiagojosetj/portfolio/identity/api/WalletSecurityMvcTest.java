@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.thiagojosetj.portfolio.holdings.application.ClassInUseException;
 import io.github.thiagojosetj.portfolio.identity.application.IdentityService;
 import io.github.thiagojosetj.portfolio.identity.security.SessionPrincipal;
 import io.github.thiagojosetj.portfolio.identity.security.WalletMode;
@@ -76,6 +77,26 @@ class WalletSecurityMvcTest {
         .andExpect(header().doesNotExist("Location"))
         .andExpect(header().string("Cache-Control", "private, no-store"));
     verifyNoInteractions(portfolios);
+  }
+
+  @Test
+  void protectsAllHoldingsRoutesAndRequiresCsrfForBothCommands() throws Exception {
+    String root = "/api/v1/portfolios/" + PORTFOLIO;
+    String assets = root + "/assets";
+    String purchases = assets + "/" + UUID.randomUUID() + "/purchases";
+    mvc.perform(get(root + "/positions"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+    for (String path : List.of(assets, purchases)) {
+      mvc.perform(post(path))
+          .andExpect(status().isUnauthorized())
+          .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+          .andExpect(header().string("Cache-Control", "private, no-store"));
+      mvc.perform(post(path).with(authentication(auth(NOW))))
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+          .andExpect(header().string("Cache-Control", "private, no-store"));
+    }
   }
 
   @Test
@@ -253,6 +274,21 @@ class WalletSecurityMvcTest {
                     "{\"expectedVersion\":0,\"targets\":[{\"id\":null,\"name\":\"Ações\",\"targetPercentage\":\"100.0000\",\"displayOrder\":0}]}"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("portfolio-version-conflict"));
+  }
+
+  @Test
+  void returns409WhenReplacingTargetsWouldRemoveAClassInUse() throws Exception {
+    when(portfolios.replaceAllocationTargets(any())).thenThrow(new ClassInUseException());
+    mvc.perform(
+            put("/api/v1/portfolios/" + PORTFOLIO + "/targets")
+                .with(authentication(auth(NOW)))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"expectedVersion\":0,\"targets\":[{\"id\":null,\"name\":\"Ações\",\"targetPercentage\":\"100.0000\",\"displayOrder\":0}]}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("allocation-class-in-use"))
+        .andExpect(header().string("Cache-Control", "private, no-store"));
   }
 
   @Test

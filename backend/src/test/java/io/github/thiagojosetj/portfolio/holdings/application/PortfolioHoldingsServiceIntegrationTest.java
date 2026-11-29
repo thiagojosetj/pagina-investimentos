@@ -1,0 +1,329 @@
+package io.github.thiagojosetj.portfolio.holdings.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.thiagojosetj.portfolio.TestcontainersConfiguration;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseResult;
+import io.github.thiagojosetj.portfolio.management.application.PortfolioNotFoundException;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@SpringBootTest
+@Import({
+  TestcontainersConfiguration.class,
+  PortfolioHoldingsServiceIntegrationTest.TestClock.class
+})
+@Tag("postgres")
+class PortfolioHoldingsServiceIntegrationTest {
+  private static final Instant NOW = Instant.parse("2026-11-30T02:59:59Z");
+  private static final String TODAY = "2026-11-29";
+
+  @Autowired PortfolioHoldingsService service;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired PlatformTransactionManager transactionManager;
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class TestClock {
+    @Bean
+    @Primary
+    Clock holdingsClock() {
+      return Clock.fixed(NOW, ZoneOffset.UTC);
+    }
+  }
+
+  @Test
+  void appliesV3AndEnforcesChecksAndCompositeForeignKeys() {
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT success FROM flyway_schema_history WHERE version = '3'", Boolean.class))
+        .isTrue();
+    var owned = fixture();
+    var foreign = fixture();
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "INSERT INTO portfolio_asset (id, portfolio_id, allocation_class_id, name) VALUES (?, ?, ?, ?)",
+                    UUID.randomUUID(),
+                    owned.portfolio(),
+                    foreign.allocationClass(),
+                    "Ativo cruzado"))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .rootCause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23503"));
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    """
+        INSERT INTO portfolio_purchase (id, portfolio_id, asset_id, trade_date, quantity, unit_price,
+                                        fee, gross_cost, idempotency_key, created_by, created_at)
+        VALUES (?, ?, ?, '2026-11-29', 1, 1, 0, 1, 'cruzado', ?, '2026-11-30T02:59:59Z')
+        """,
+                    UUID.randomUUID(),
+                    owned.portfolio(),
+                    foreign.asset(),
+                    owned.owner()))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .rootCause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23503"));
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    """
+        INSERT INTO portfolio_purchase (id, portfolio_id, asset_id, trade_date, quantity, unit_price,
+                                        fee, gross_cost, idempotency_key, created_by, created_at)
+        VALUES (?, ?, ?, '2026-11-29', 1, 1, 0, 0, 'inconsistente', ?, '2026-11-30T02:59:59Z')
+        """,
+                    UUID.randomUUID(),
+                    owned.portfolio(),
+                    owned.asset(),
+                    owned.owner()))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .rootCause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+  }
+
+  @Test
+  void storesTheAuthorAndInstantAndProtectsImmutableFacts() {
+    var fixture = fixture();
+    var result = buy(fixture, "imutavel", "2", "10", "1");
+    assertThat(result.created()).isTrue();
+    var purchase = result.purchase();
+    assertThat(purchase.createdAt()).isEqualTo(NOW);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT created_by FROM portfolio_purchase WHERE id = ?",
+                UUID.class,
+                purchase.id()))
+        .isEqualTo(fixture.owner());
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "UPDATE portfolio_purchase SET idempotency_key = 'alterada' WHERE id = ?",
+                    purchase.id()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(
+            () -> jdbc.update("DELETE FROM portfolio_purchase WHERE id = ?", purchase.id()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(buy(fixture, "imutavel", "2", "10", "1").purchase()).isEqualTo(purchase);
+  }
+
+  @Test
+  void readsZeroAndDerivedPositionsInAssetOrderWithoutCappingAggregates() {
+    var fixture = fixture();
+    service.createAsset(
+        fixture.owner(), fixture.portfolio(), fixture.allocationClass(), "A vazio", "   ");
+    assertThat(
+            service
+                .findPositions(fixture.owner(), fixture.portfolio())
+                .getFirst()
+                .amounts()
+                .quantity())
+        .isEqualTo(java.math.BigDecimal.ZERO);
+    buy(fixture, "primeiro", "2", "10", "1");
+    buy(fixture, "segundo", "3", "20", "2");
+
+    var positions = service.findPositions(fixture.owner(), fixture.portfolio());
+    assertThat(positions).hasSize(2);
+    assertThat(positions.getFirst().asset().name()).isEqualTo("A vazio");
+    assertThat(positions.getFirst().asset().code()).isNull();
+    assertThat(positions.getFirst().amounts().totalCost()).isEqualByComparingTo("0.00");
+    assertThat(positions.getFirst().amounts().averagePrice()).isNull();
+    assertThat(positions.getLast().amounts().quantity()).isEqualByComparingTo("5");
+    assertThat(positions.getLast().amounts().totalCost()).isEqualByComparingTo("83.00");
+    assertThat(positions.getLast().amounts().averagePrice()).isEqualByComparingTo("16.60000000");
+
+    buy(fixture, "teto1", "1000000000", "1", "0");
+    buy(fixture, "teto2", "1000000000", "1", "0");
+    var total = service.findPositions(fixture.owner(), fixture.portfolio()).getLast().amounts();
+    assertThat(total.quantity()).isEqualByComparingTo("2000000005");
+    assertThat(total.totalCost()).isEqualByComparingTo("2000000083.00");
+  }
+
+  @Test
+  void rejectsForeignResourcesIncludingIdsFromAnotherPortfolio() {
+    var own = fixture();
+    var other = fixture();
+    assertThatThrownBy(() -> service.findPositions(own.owner(), other.portfolio()))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(
+            () ->
+                service.createAsset(
+                    own.owner(), other.portfolio(), other.allocationClass(), "X", null))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(
+            () ->
+                service.createAsset(
+                    own.owner(), own.portfolio(), other.allocationClass(), "X", null))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(
+            () ->
+                service.recordPurchase(
+                    own.owner(), own.portfolio(), other.asset(), "teste", TODAY, "1", "1", "0"))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(
+            () ->
+                service.recordPurchase(
+                    own.owner(), other.portfolio(), other.asset(), "teste", TODAY, "1", "1", "0"))
+        .isInstanceOf(PortfolioNotFoundException.class);
+  }
+
+  @Test
+  void replaysEquivalentAmountsAndRejectsDifferentValidPayloadsPortfolioWide() {
+    var fixture = fixture();
+    var otherAsset =
+        service.createAsset(
+            fixture.owner(), fixture.portfolio(), fixture.allocationClass(), "Segundo", null);
+    var first = buy(fixture, "  repeticao  ", "2", "10", "1");
+    var replay = buy(fixture, "repeticao", "02.0000000000", "10.00", "1.00");
+    assertThat(replay.created()).isFalse();
+    assertThat(replay.purchase()).isEqualTo(first.purchase());
+    assertThatThrownBy(() -> buy(fixture, "repeticao", "1", "20", "1"))
+        .isInstanceOf(IdempotencyConflictException.class);
+    assertThatThrownBy(
+            () ->
+                service.recordPurchase(
+                    fixture.owner(),
+                    fixture.portfolio(),
+                    otherAsset.id(),
+                    "repeticao",
+                    TODAY,
+                    "2",
+                    "10",
+                    "1"))
+        .isInstanceOf(IdempotencyConflictException.class);
+    assertThatThrownBy(
+            () ->
+                service.recordPurchase(
+                    fixture.owner(),
+                    fixture.portfolio(),
+                    fixture.asset(),
+                    "repeticao",
+                    "2026-11-28",
+                    "2",
+                    "10",
+                    "1"))
+        .isInstanceOf(IdempotencyConflictException.class);
+    assertThat(countPurchases(fixture)).isEqualTo(1);
+    assertThat(buy(fixture(), "repeticao", "2", "10", "1").created()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void concurrentSameKeySubmissionsCreateExactlyOnePurchase(boolean divergent) throws Exception {
+    var fixture = fixture();
+    var transaction = new TransactionTemplate(transactionManager);
+    var losingPid = new CompletableFuture<Integer>();
+
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var race =
+          transaction.execute(
+              status -> {
+                var first = buy(fixture, "concorrente", "2", "10", "1");
+                var second =
+                    executor.submit(
+                        () ->
+                            transaction.execute(
+                                loserStatus -> {
+                                  losingPid.complete(
+                                      jdbc.queryForObject(
+                                          "SELECT pg_backend_pid()", Integer.class));
+                                  return buy(
+                                      fixture, "concorrente", divergent ? "3" : "2", "10", "1");
+                                }));
+                awaitPurchaseLock(losingPid.orTimeout(10, TimeUnit.SECONDS).join(), second);
+                assertThat(second.isDone()).isFalse();
+                return new PurchaseRace(first, second);
+              });
+
+      assertThat(race.first().created()).isTrue();
+      if (divergent) {
+        assertThatThrownBy(() -> race.second().get(10, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(IdempotencyConflictException.class);
+      } else {
+        var replay = race.second().get(10, TimeUnit.SECONDS);
+        assertThat(replay.created()).isFalse();
+        assertThat(replay.purchase()).isEqualTo(race.first().purchase());
+      }
+      assertThat(countPurchases(fixture)).isEqualTo(1);
+    }
+  }
+
+  private void awaitPurchaseLock(int losingPid, Future<PurchaseResult> second) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (!second.isDone() && System.nanoTime() < deadline) {
+      if (Boolean.TRUE.equals(
+          jdbc.queryForObject(
+              "SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))", Boolean.class, losingPid))) {
+        return;
+      }
+      LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+    }
+    throw new AssertionError("A segunda compra não aguardou a transação da primeira compra.");
+  }
+
+  private record PurchaseRace(PurchaseResult first, Future<PurchaseResult> second) {}
+
+  private PurchaseResult buy(
+      Fixture fixture, String key, String quantity, String price, String fee) {
+    return service.recordPurchase(
+        fixture.owner(), fixture.portfolio(), fixture.asset(), key, TODAY, quantity, price, fee);
+  }
+
+  private int countPurchases(Fixture fixture) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM portfolio_purchase WHERE portfolio_id = ?",
+        Integer.class,
+        fixture.portfolio());
+  }
+
+  private Fixture fixture() {
+    UUID owner = UUID.randomUUID();
+    UUID portfolio = UUID.randomUUID();
+    UUID allocationClass = UUID.randomUUID();
+    jdbc.update("INSERT INTO app_user (id, display_name) VALUES (?, 'Usuário fictício')", owner);
+    jdbc.update(
+        "INSERT INTO portfolio (id, owner_user_id, name) VALUES (?, ?, 'Carteira sintética')",
+        portfolio,
+        owner);
+    jdbc.update(
+        "INSERT INTO allocation_class (id, portfolio_id, name, display_order, target_percentage) VALUES (?, ?, 'Classe sintética', 0, 100)",
+        allocationClass,
+        portfolio);
+    var asset =
+        service.createAsset(
+            owner, portfolio, allocationClass, "  Z ativo sintético  ", "  FICT1  ");
+    assertThat(asset.name()).isEqualTo("Z ativo sintético");
+    assertThat(asset.code()).isEqualTo("FICT1");
+    return new Fixture(owner, portfolio, allocationClass, asset.id());
+  }
+
+  record Fixture(UUID owner, UUID portfolio, UUID allocationClass, UUID asset) {}
+}

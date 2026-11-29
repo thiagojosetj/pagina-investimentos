@@ -1,0 +1,253 @@
+package io.github.thiagojosetj.portfolio.holdings.api;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.AssetView;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PositionView;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
+import io.github.thiagojosetj.portfolio.holdings.application.PortfolioHoldingsService;
+import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
+import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
+import io.github.thiagojosetj.portfolio.identity.security.SessionPrincipal;
+import io.github.thiagojosetj.portfolio.identity.security.WalletMode;
+import io.github.thiagojosetj.portfolio.identity.security.WalletSecurityConfiguration;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@WebMvcTest(PortfolioHoldingsController.class)
+@Import({WalletSecurityConfiguration.class, WalletMode.class, PortfolioHoldingsService.class})
+@ActiveProfiles("local-wallet")
+class PortfolioHoldingsMvcTest {
+  private static final Instant NOW = Instant.parse("2026-11-30T02:59:59Z");
+  private static final UUID OWNER = UUID.fromString("2b0f8571-0b34-42c1-a654-2019142de3ce");
+  private static final UUID PORTFOLIO = UUID.fromString("3b0f8571-0b34-42c1-a654-2019142de3ce");
+  private static final UUID ASSET = UUID.fromString("4b0f8571-0b34-42c1-a654-2019142de3ce");
+  private static final UUID ALLOCATION_CLASS =
+      UUID.fromString("5b0f8571-0b34-42c1-a654-2019142de3ce");
+  private static final UUID PURCHASE = UUID.fromString("6b0f8571-0b34-42c1-a654-2019142de3ce");
+  private static final String ROOT = "/api/v1/portfolios/" + PORTFOLIO;
+  private static final String PURCHASE_PATH = ROOT + "/assets/" + ASSET + "/purchases";
+  private static final String VALID_PURCHASE =
+      "{\"tradeDate\":\"2026-11-29\",\"quantity\":\"2\",\"unitPrice\":\"10\",\"fee\":\"1\"}";
+
+  @Autowired MockMvc mvc;
+  @MockitoBean PortfolioHoldingsRepository repository;
+  @MockitoBean Clock clock;
+
+  @BeforeEach
+  void fixtures() {
+    when(clock.instant()).thenReturn(NOW);
+    when(repository.lockOwnedAsset(OWNER, PORTFOLIO, ASSET)).thenReturn(true);
+  }
+
+  @Test
+  void createsAnAssetWithAClassAndNormalizesOptionalCode() throws Exception {
+    when(repository.lockOwnedClass(OWNER, PORTFOLIO, ALLOCATION_CLASS))
+        .thenReturn(Optional.of("Classe sintética"));
+    mvc.perform(
+            asset(
+                "{\"name\":\"  Ativo sintético  \",\"code\":\"   \",\"allocationClassId\":\""
+                    + ALLOCATION_CLASS
+                    + "\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").isNotEmpty())
+        .andExpect(jsonPath("$.name").value("Ativo sintético"))
+        .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(jsonPath("$.allocationClassId").value(ALLOCATION_CLASS.toString()))
+        .andExpect(jsonPath("$.allocationClassName").value("Classe sintética"))
+        .andExpect(jsonPath("$.ownerUserId").doesNotExist())
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  @Test
+  void rejectsAnInvalidAssetWithProblemDetails() throws Exception {
+    mvc.perform(asset("{\"name\":\"  \",\"allocationClassId\":\"" + ALLOCATION_CLASS + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.field").value("name"))
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  @Test
+  void rejectsMissingOrForeignResourcesWithUniformProblemDetails() throws Exception {
+    when(repository.lockOwnedAsset(OWNER, PORTFOLIO, ASSET)).thenReturn(false);
+    for (var request :
+        List.of(
+            get(ROOT + "/positions").with(authentication(auth())),
+            buy(VALID_PURCHASE, "registro"),
+            asset(
+                "{\"name\":\"Ativo sintético\",\"allocationClassId\":\""
+                    + ALLOCATION_CLASS
+                    + "\"}"))) {
+      mvc.perform(request)
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.code").value("portfolio-not-found"))
+          .andExpect(header().string("Cache-Control", "private, no-store"));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2", "2.00", "true", "null", "[]", "{}"})
+  void rejectsNonStringDecimals(String raw) throws Exception {
+    mvc.perform(buy(VALID_PURCHASE.replace("\"2\"", raw), "registro"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2e0", "+2", "-2", "2,00", " 2", "2 ", ".2", "2.", "2.00000000000", "０２"})
+  void rejectsInvalidPlainDecimals(String value) throws Exception {
+    mvc.perform(buy(VALID_PURCHASE.replace("\"2\"", "\"" + value + "\""), "registro"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.field").value("quantity"));
+  }
+
+  @Test
+  void rejectsMissingAndInvalidKeysWithProblemDetails() throws Exception {
+    for (String key : java.util.Arrays.asList(null, "  ", "x".repeat(65))) {
+      mvc.perform(buy(VALID_PURCHASE, key))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+          .andExpect(jsonPath("$.field").value("Idempotency-Key"));
+    }
+  }
+
+  @Test
+  void returnsCreatedThenOkWithTheSameDecimalStrings() throws Exception {
+    var stored = storedPurchase();
+    when(repository.insertPurchase(eq(PORTFOLIO), eq(OWNER), eq("registro"), any()))
+        .thenReturn(true, false);
+    when(repository.findPurchase(PORTFOLIO, "registro")).thenReturn(stored);
+
+    var first =
+        mvc.perform(buy(VALID_PURCHASE, "  registro  "))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").value(PURCHASE.toString()))
+            .andExpect(jsonPath("$.assetId").value(ASSET.toString()))
+            .andExpect(jsonPath("$.tradeDate").value("2026-11-29"))
+            .andExpect(jsonPath("$.quantity").value("2.0000000000"))
+            .andExpect(jsonPath("$.unitPrice").value("10.00000000"))
+            .andExpect(jsonPath("$.fee").value("1.00"))
+            .andExpect(jsonPath("$.grossCost").value("21.00"))
+            .andExpect(jsonPath("$.createdAt").value(NOW.toString()))
+            .andExpect(jsonPath("$.createdBy").doesNotExist())
+            .andExpect(header().string("Cache-Control", "private, no-store"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    mvc.perform(buy(VALID_PURCHASE.replace("\"2\"", "\"2.000\""), "registro"))
+        .andExpect(status().isOk())
+        .andExpect(content().json(first))
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  @Test
+  void returnsAControlledConflictWhenTheKeyHasDifferentFacts() throws Exception {
+    when(repository.findPurchase(PORTFOLIO, "registro")).thenReturn(storedPurchase());
+    mvc.perform(buy(VALID_PURCHASE.replace("\"2\"", "\"3\""), "registro"))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("idempotency-conflict"))
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  @Test
+  void returnsPositionStringsAndAnExplicitNullAverageForAnEmptyPosition() throws Exception {
+    var existing =
+        new AssetView(ASSET, "Ativo sintético", "TESTE", ALLOCATION_CLASS, "Classe sintética");
+    var empty =
+        new AssetView(UUID.randomUUID(), "Vazio", null, ALLOCATION_CLASS, "Classe sintética");
+    when(repository.findOwnedPositionRows(OWNER, PORTFOLIO))
+        .thenReturn(
+            List.of(
+                Optional.of(
+                    new PositionView(
+                        existing,
+                        PositionAmounts.from(new BigDecimal("5"), new BigDecimal("83.00")))),
+                Optional.of(
+                    new PositionView(
+                        empty, PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO)))));
+    mvc.perform(get(ROOT + "/positions").with(authentication(auth())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.positions[0].assetId").value(ASSET.toString()))
+        .andExpect(jsonPath("$.positions[0].name").value("Ativo sintético"))
+        .andExpect(jsonPath("$.positions[0].code").value("TESTE"))
+        .andExpect(jsonPath("$.positions[0].allocationClassId").value(ALLOCATION_CLASS.toString()))
+        .andExpect(jsonPath("$.positions[0].allocationClassName").value("Classe sintética"))
+        .andExpect(jsonPath("$.positions[0].quantity").value("5"))
+        .andExpect(jsonPath("$.positions[0].totalCost").value("83.00"))
+        .andExpect(jsonPath("$.positions[0].averagePrice").value("16.60000000"))
+        .andExpect(jsonPath("$.positions[1].quantity").value("0"))
+        .andExpect(jsonPath("$.positions[1].totalCost").value("0.00"))
+        .andExpect(jsonPath("$.positions[1].averagePrice").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  private static PurchaseView storedPurchase() {
+    return new PurchaseView(
+        PURCHASE,
+        ASSET,
+        LocalDate.of(2026, 11, 29),
+        new PurchaseAmounts(
+            new BigDecimal("2.0000000000"),
+            new BigDecimal("10.00000000"),
+            new BigDecimal("1.00"),
+            new BigDecimal("21.00")),
+        NOW);
+  }
+
+  private static MockHttpServletRequestBuilder buy(String body, String key) {
+    var builder =
+        post(PURCHASE_PATH)
+            .with(authentication(auth()))
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body);
+    return key == null ? builder : builder.header("Idempotency-Key", key);
+  }
+
+  private static MockHttpServletRequestBuilder asset(String body) {
+    return post(ROOT + "/assets")
+        .with(authentication(auth()))
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(body);
+  }
+
+  private static UsernamePasswordAuthenticationToken auth() {
+    return UsernamePasswordAuthenticationToken.authenticated(
+        new SessionPrincipal(OWNER, "Usuário fictício", NOW, SessionPrincipal.Origin.LOCAL),
+        null,
+        List.of(new SimpleGrantedAuthority("ROLE_USER")));
+  }
+}

@@ -44,7 +44,7 @@ class PortfolioApiApplicationTests {
             """
             SELECT count(*)
             FROM flyway_schema_history
-            WHERE version = '1' AND success = true
+            WHERE version IN ('1', '2', '3') AND success = true
             """,
             Integer.class);
 
@@ -54,9 +54,11 @@ class PortfolioApiApplicationTests {
             "app_user",
             "external_identity",
             "portfolio",
+            "portfolio_asset",
+            "portfolio_purchase",
             "spring_session",
             "spring_session_attributes");
-    assertThat(appliedMigrationCount).isEqualTo(1);
+    assertThat(appliedMigrationCount).isEqualTo(3);
   }
 
   @Test

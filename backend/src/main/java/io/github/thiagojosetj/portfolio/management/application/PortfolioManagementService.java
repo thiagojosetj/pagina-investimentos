@@ -1,5 +1,8 @@
 package io.github.thiagojosetj.portfolio.management.application;
 
+import static io.github.thiagojosetj.portfolio.management.persistence.PortfolioConstraints.causedByConstraint;
+
+import io.github.thiagojosetj.portfolio.holdings.application.ClassInUseException;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioView.AllocationTargetView;
 import io.github.thiagojosetj.portfolio.management.domain.AllocationTargetDefinition;
 import io.github.thiagojosetj.portfolio.management.domain.AllocationTargetReplacement;
@@ -22,7 +25,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -155,8 +157,15 @@ public class PortfolioManagementService {
 
     List<AllocationClassJpaEntity> removed =
         current.stream().filter(target -> !retainedIds.contains(target.getId())).toList();
-    allocationClassRepository.deleteAll(removed);
-    allocationClassRepository.flush();
+    try {
+      allocationClassRepository.deleteAll(removed);
+      allocationClassRepository.flush();
+    } catch (DataIntegrityViolationException exception) {
+      if (causedByConstraint(exception, "fk_portfolio_asset_allocation_class")) {
+        throw new ClassInUseException();
+      }
+      throw exception;
+    }
 
     stageRetainedTargets(current, updates, retainedIds);
     allocationClassRepository.flush();
@@ -316,17 +325,5 @@ public class PortfolioManagementService {
 
   private Instant databaseTimestamp() {
     return clock.instant().truncatedTo(ChronoUnit.MICROS);
-  }
-
-  private static boolean causedByConstraint(Throwable failure, String constraintName) {
-    Throwable cause = failure;
-    while (cause != null) {
-      if (cause instanceof ConstraintViolationException constraintViolation
-          && constraintName.equals(constraintViolation.getConstraintName())) {
-        return true;
-      }
-      cause = cause.getCause();
-    }
-    return false;
   }
 }

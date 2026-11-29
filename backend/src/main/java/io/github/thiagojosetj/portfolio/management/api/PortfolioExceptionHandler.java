@@ -1,5 +1,6 @@
 package io.github.thiagojosetj.portfolio.management.api;
 
+import io.github.thiagojosetj.portfolio.holdings.application.ClassInUseException;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioNotFoundException;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioVersionConflictException;
 import io.github.thiagojosetj.portfolio.management.domain.PortfolioValidationException;
@@ -27,6 +28,15 @@ public class PortfolioExceptionHandler {
         "portfolio-version-conflict",
         "Carteira alterada",
         "A carteira foi alterada. Recarregue antes de salvar novamente.");
+  }
+
+  @ExceptionHandler(ClassInUseException.class)
+  ProblemDetail classInUse() {
+    return problem(
+        HttpStatus.CONFLICT,
+        "allocation-class-in-use",
+        "Classe em uso",
+        "Mantenha no plano de metas as classes que possuem ativos cadastrados.");
   }
 
   @ExceptionHandler(PortfolioValidationException.class)
