@@ -34,6 +34,46 @@ interface PortfolioAccessCheck {
   unavailableIds: Set<string>
 }
 
+class SessionMismatchError extends WalletApiError {
+  constructor() {
+    super(
+      0,
+      'A sessão mudou durante a verificação. Verifique a sessão novamente.',
+    )
+  }
+}
+
+function sameSessionSnapshot(
+  first: WalletSession | null,
+  second: WalletSession,
+) {
+  return (
+    first?.authenticated === second.authenticated &&
+    first.walletAvailable === second.walletAvailable &&
+    first.loginMode === second.loginMode &&
+    (first.displayName ?? null) === (second.displayName ?? null)
+  )
+}
+
+async function readWalletSnapshot(
+  signal: AbortSignal,
+  confirmSession: boolean,
+) {
+  const current = await readSession(signal)
+  if (!current.authenticated || !current.walletAvailable)
+    return { session: current, portfolios: [] }
+
+  const portfolios = await readPortfolios(signal)
+  if (!confirmSession) return { session: current, portfolios }
+
+  // Check the observable session on both sides of the authorized list.
+  const confirmed = await readSession(signal)
+  if (!confirmed.authenticated || !confirmed.walletAvailable)
+    return { session: confirmed, portfolios: [] }
+  if (!sameSessionSnapshot(current, confirmed)) throw new SessionMismatchError()
+  return { session: confirmed, portfolios }
+}
+
 export function SavedPortfolio({ active = true }: { active?: boolean }) {
   const [session, setSession] = useState<WalletSession | null>(null)
   const [portfolios, setPortfolios] = useState<Portfolio[]>([])
@@ -86,6 +126,16 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
     setName('')
     setHoldingsDrafts(new Map())
     setSessionUncertain(false)
+  }
+
+  function markSessionUncertain(failure: unknown) {
+    if (failure instanceof SessionMismatchError) {
+      clearPrivateState()
+      setSession(null)
+      setSessionCheckQueued(false)
+      setNotice('')
+    }
+    setSessionUncertain(true)
   }
 
   function cancelOperation() {
@@ -174,15 +224,16 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
   async function refreshSession(signal: AbortSignal) {
     setVerifyingSession(true)
     try {
-      const current = await readSession(signal)
+      const { session: current, portfolios: values } = await readWalletSnapshot(
+        signal,
+        sessionUncertain,
+      )
       if (signal.aborted) return
       if (current.authenticated && current.walletAvailable) {
-        const values = await readPortfolios(signal)
-        if (signal.aborted) return
         const ownsSelection = values.some(
           (item) => item.id === selectedId.current,
         )
-        if (!ownsSelection) {
+        if (!ownsSelection || !sameSessionSnapshot(session, current)) {
           setName('')
           setError(null)
           setNotice('')
@@ -198,7 +249,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       setSession(current)
       setSessionUncertain(false)
     } catch (failure) {
-      if (!signal.aborted) setSessionUncertain(true)
+      if (!signal.aborted) markSessionUncertain(failure)
       throw failure
     } finally {
       if (!signal.aborted) setVerifyingSession(false)
@@ -236,16 +287,29 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       // Reconcile access after an independent wallet write has settled.
       await operationSettled.current
       if (controller.signal.aborted) return false
-      const snapshot = await readPortfolios(controller.signal)
+      const { session: current, portfolios: snapshot } =
+        await readWalletSnapshot(controller.signal, true)
       if (controller.signal.aborted) return false
+      if (!current.authenticated || !current.walletAvailable) {
+        clearPrivateState()
+        setSession(current)
+        setNotice('')
+        setError(null)
+        return false
+      }
       // A position 404 received while this list is pending is newer evidence.
       const values = snapshot.filter(({ id }) => !check.unavailableIds.has(id))
       const selection = selectedId.current
+      const sessionChanged = !sameSessionSnapshot(session, current)
       applyPortfolios(values, true)
-      if (selection !== null && !values.some(({ id }) => id === selection)) {
+      setSession(current)
+      if (
+        sessionChanged ||
+        (selection !== null && !values.some(({ id }) => id === selection))
+      ) {
         setName('')
         setNotice('')
-        setError(failure)
+        setError(sessionChanged ? null : failure)
       }
       return values.some(({ id }) => id === portfolioId)
     } catch (error) {
@@ -253,7 +317,7 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
       if (error instanceof WalletApiError && error.status === 401)
         expireSession(error)
       else {
-        setSessionUncertain(true)
+        markSessionUncertain(error)
         setError(
           error instanceof WalletApiError
             ? error
@@ -421,6 +485,8 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
     !verifyingSession &&
     !sessionUncertain
   const authenticated = sessionVisible && walletLoaded
+  const savedSelection =
+    portfolios.find(({ id }) => id === selected?.id) ?? selected
 
   return (
     <section
@@ -563,14 +629,18 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
 
       {sessionVisible && (
         <div className="wallet-session-bar">
-          <p>
-            Olá, <strong>{session.displayName ?? 'usuário'}</strong>
-            <span>
-              {session.loginMode === 'local'
-                ? ' · sessão fictícia de estudo'
-                : ' · sessão autenticada'}
-            </span>
-          </p>
+          {portfolioCheckPending ? (
+            <p>Verificando sua sessão…</p>
+          ) : (
+            <p>
+              Olá, <strong>{session.displayName ?? 'usuário'}</strong>
+              <span>
+                {session.loginMode === 'local'
+                  ? ' · sessão fictícia de estudo'
+                  : ' · sessão autenticada'}
+              </span>
+            </p>
+          )}
           <button type="button" onClick={logout}>
             Sair
           </button>
@@ -822,15 +892,15 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
               </form>
             )}
           </div>
-          {selected && (
+          {savedSelection && (
             <PortfolioHoldings
-              key={selected.id}
-              portfolioId={selected.id}
-              targets={
-                portfolios.find(({ id }) => id === selected.id)?.targets ??
-                selected.targets
+              key={savedSelection.id}
+              portfolioId={savedSelection.id}
+              portfolioVersion={savedSelection.version}
+              targets={savedSelection.targets}
+              draft={
+                holdingsDrafts.get(savedSelection.id) ?? emptyHoldingsDraft
               }
-              draft={holdingsDrafts.get(selected.id) ?? emptyHoldingsDraft}
               pending={pending}
               onSessionExpired={expireSession}
               onPortfolioUnavailable={removeUnavailablePortfolio}
@@ -838,8 +908,10 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
               updateDraft={(update) =>
                 setHoldingsDrafts((current) =>
                   new Map(current).set(
-                    selected.id,
-                    update(current.get(selected.id) ?? emptyHoldingsDraft),
+                    savedSelection.id,
+                    update(
+                      current.get(savedSelection.id) ?? emptyHoldingsDraft,
+                    ),
                   ),
                 )
               }

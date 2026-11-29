@@ -20,6 +20,7 @@ import type {
 
 interface Props {
   portfolioId: string
+  portfolioVersion: number
   targets: PortfolioTarget[]
   draft: HoldingsDraft
   pending: boolean
@@ -34,6 +35,7 @@ interface Props {
 
 interface Positions {
   portfolioId: string
+  classSnapshotVersion: number
   items: PortfolioPosition[]
   loading: boolean
   error?: WalletApiError
@@ -73,6 +75,7 @@ function HoldingFeedback({ feedback }: { feedback: Feedback }) {
 
 export function PortfolioHoldings({
   portfolioId,
+  portfolioVersion,
   targets,
   draft,
   pending,
@@ -89,6 +92,11 @@ export function PortfolioHoldings({
   const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
   const reading = useRef<AbortController | null>(null)
   const mutation = useRef<AbortController | null>(null)
+  const latestClassSnapshotVersion = useRef(portfolioVersion)
+
+  useLayoutEffect(() => {
+    latestClassSnapshotVersion.current = portfolioVersion
+  }, [portfolioVersion])
 
   const current = loaded?.portfolioId === portfolioId ? loaded : null
   const positions = current?.items ?? []
@@ -97,27 +105,38 @@ export function PortfolioHoldings({
   const labelCounts = new Map<string, number>()
   const positionDetails = positions.map((position) => {
     const name = assetLabel(position)
-    const className =
-      classNames.get(position.allocationClassId) ?? 'Classe indisponível'
+    // A saved class snapshot can only override a GET that began before it.
+    const localName =
+      current && current.classSnapshotVersion < portfolioVersion
+        ? classNames.get(position.allocationClassId)
+        : undefined
+    const className = localName ?? position.allocationClassName
     const optionLabel = `${name} · ${className}`
-    labelCounts.set(optionLabel, (labelCounts.get(optionLabel) ?? 0) + 1)
-    return { position, name, className, optionLabel }
+    const collisionKey = optionLabel.replace(/\s+/g, ' ').trim()
+    labelCounts.set(collisionKey, (labelCounts.get(collisionKey) ?? 0) + 1)
+    return { position, name, className, optionLabel, collisionKey }
   })
 
-  function reference(optionLabel: string, assetId: string) {
-    return (labelCounts.get(optionLabel) ?? 0) > 1
+  function reference(collisionKey: string, assetId: string) {
+    return (labelCounts.get(collisionKey) ?? 0) > 1
       ? `Referência ${assetId}`
       : null
   }
 
   function loadPositions() {
+    const classSnapshotVersion = latestClassSnapshotVersion.current
     reading.current?.abort()
     const controller = new AbortController()
     reading.current = controller
     void readPositions(portfolioId, controller.signal).then(
       (items) => {
         if (!controller.signal.aborted)
-          setLoaded({ portfolioId, items, loading: false })
+          setLoaded({
+            portfolioId,
+            classSnapshotVersion,
+            items,
+            loading: false,
+          })
       },
       (failure: unknown) => {
         if (controller.signal.aborted) return
@@ -133,6 +152,10 @@ export function PortfolioHoldings({
         }
         setLoaded((previous) => ({
           portfolioId,
+          classSnapshotVersion:
+            previous?.portfolioId === portfolioId
+              ? previous.classSnapshotVersion
+              : classSnapshotVersion,
           items: previous?.portfolioId === portfolioId ? previous.items : [],
           loading: false,
           error,
@@ -144,6 +167,10 @@ export function PortfolioHoldings({
   function reloadPositions() {
     setLoaded((previous) => ({
       portfolioId,
+      classSnapshotVersion:
+        previous?.portfolioId === portfolioId
+          ? previous.classSnapshotVersion
+          : portfolioVersion,
       items: previous?.portfolioId === portfolioId ? previous.items : [],
       loading: true,
     }))
@@ -414,14 +441,16 @@ export function PortfolioHoldings({
                 <option value="" disabled>
                   Selecione um ativo
                 </option>
-                {positionDetails.map(({ position, optionLabel }) => {
-                  const id = reference(optionLabel, position.assetId)
-                  return (
-                    <option key={position.assetId} value={position.assetId}>
-                      {id ? `${optionLabel} · ${id}` : optionLabel}
-                    </option>
-                  )
-                })}
+                {positionDetails.map(
+                  ({ position, optionLabel, collisionKey }) => {
+                    const id = reference(collisionKey, position.assetId)
+                    return (
+                      <option key={position.assetId} value={position.assetId}>
+                        {id ? `${optionLabel} · ${id}` : optionLabel}
+                      </option>
+                    )
+                  },
+                )}
               </select>
             </label>
             <label>
@@ -519,8 +548,8 @@ export function PortfolioHoldings({
         {positions.length > 0 && (
           <ul className="wallet-position-list">
             {positionDetails.map(
-              ({ position, name, className, optionLabel }) => {
-                const id = reference(optionLabel, position.assetId)
+              ({ position, name, className, collisionKey }) => {
+                const id = reference(collisionKey, position.assetId)
                 return (
                   <li key={position.assetId}>
                     <h4>{name}</h4>

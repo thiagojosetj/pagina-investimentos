@@ -164,6 +164,155 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('distinguishes visually identical labels with different whitespace and preserves stored names', async () => {
+    const first = {
+      ...position,
+      code: null,
+      name: 'Fundo Azul',
+      assetId: '43352103-834b-47d7-9a12-b89f777cbc21',
+    }
+    const second = {
+      ...first,
+      name: 'Fundo  Azul',
+      assetId: '43352103-834b-47d7-9a12-b89f777cbc22',
+    }
+    server([first, second])
+    render(<SavedPortfolio />)
+    const menu = within(await screen.findByLabelText('Ativo da compra'))
+    for (const asset of [first, second]) {
+      const option = await menu.findByRole('option', {
+        name: `Fundo Azul · Classe B · Referência ${asset.assetId}`,
+      })
+      expect(option).toHaveValue(asset.assetId)
+      expect(option.textContent).toContain(asset.name)
+      const reference = screen.getByText(`Referência ${asset.assetId}`, {
+        selector: 'li p',
+      })
+      expect(reference).toBeVisible()
+      expect(
+        within(reference.closest('li')!).getByRole('heading').textContent,
+      ).toBe(asset.name)
+    }
+  })
+
+  it('uses class names returned by a reload after another tab renames and creates classes', async () => {
+    const { setPositions } = server()
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', {
+      name: /Ativo sintético · EXEMPLO · Classe B/,
+    })
+    const remoteAsset = {
+      ...position,
+      name: 'Ativo em classe nova',
+      code: null,
+      assetId: 'remote-asset',
+      allocationClassId: 'remote-class',
+      allocationClassName: 'Classe criada em outra aba',
+    }
+    setPositions([
+      { ...position, allocationClassName: 'Classe renomeada em outra aba' },
+      remoteAsset,
+    ])
+    fireEvent.click(button('Recarregar posições'))
+    expect(
+      await screen.findByRole('option', {
+        name: /Ativo sintético · EXEMPLO · Classe renomeada em outra aba/,
+      }),
+    ).toHaveValue(assetId)
+    expect(
+      screen.getByRole('option', {
+        name: /Ativo em classe nova · Classe criada em outra aba/,
+      }),
+    ).toHaveValue(remoteAsset.assetId)
+    expect(
+      screen.getByText(remoteAsset.allocationClassName, { selector: 'li p' }),
+    ).toBeVisible()
+    expect(screen.queryByText('Classe indisponível')).not.toBeInTheDocument()
+  })
+
+  it('lets a local save win a pending GET but uses names from a later reload', async () => {
+    const { positionRequest, setPositions } = server()
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', {
+      name: /Ativo sintético · EXEMPLO · Classe B/,
+    })
+    let finishEarlyGet!: (value: Response) => void
+    positionRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishEarlyGet = resolve
+        }),
+    )
+    fireEvent.click(button('Recarregar posições'))
+    change('Nome da classe 2', 'Classe confirmada localmente')
+    fireEvent.click(button('Salvar metas'))
+    await screen.findByText(/Metas salvas\./)
+    await act(async () =>
+      finishEarlyGet(
+        Response.json({ positions: [{ ...position, totalCost: '84.00' }] }),
+      ),
+    )
+    expect(screen.getByText('R$ 84,00')).toBeVisible()
+    expect(
+      screen.getByRole('option', {
+        name: /Ativo sintético · EXEMPLO · Classe confirmada localmente/,
+      }),
+    ).toHaveValue(assetId)
+    setPositions([
+      { ...position, allocationClassName: 'Classe atual de outra aba' },
+    ])
+    fireEvent.click(button('Recarregar posições'))
+    expect(
+      await screen.findByRole('option', {
+        name: /Ativo sintético · EXEMPLO · Classe atual de outra aba/,
+      }),
+    ).toHaveValue(assetId)
+  })
+
+  it('captures the current class version when an earlier mutation starts a later positions read', async () => {
+    const { assetRequest, setPositions } = server()
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', {
+      name: /Ativo sintético · EXEMPLO · Classe B/,
+    })
+    let finishAsset!: (value: Response) => void
+    assetRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishAsset = resolve
+        }),
+    )
+    change('Nome do ativo', 'Novo ativo sintético')
+    change('Classe do ativo', 'class-b')
+    fireEvent.click(button('Cadastrar ativo'))
+    await waitFor(() => expect(finishAsset).toBeDefined())
+    change('Nome da classe 2', 'Classe salva localmente')
+    fireEvent.click(button('Salvar metas'))
+    await screen.findByText(/Metas salvas\./)
+    setPositions([
+      { ...position, allocationClassName: 'Classe renomeada posteriormente' },
+    ])
+    await act(async () =>
+      finishAsset(
+        Response.json(
+          {
+            id: 'new-synthetic-asset',
+            name: 'Novo ativo sintético',
+            code: null,
+            allocationClassId: 'class-b',
+            allocationClassName: 'Classe renomeada posteriormente',
+          },
+          { status: 201 },
+        ),
+      ),
+    )
+    expect(
+      await screen.findByRole('option', {
+        name: /Ativo sintético · EXEMPLO · Classe renomeada posteriormente/,
+      }),
+    ).toHaveValue(assetId)
+  })
+
   it('distinguishes assets with the same name by class and provides the UUID when class also matches', async () => {
     const first = {
       ...position,
