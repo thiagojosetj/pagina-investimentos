@@ -7,11 +7,13 @@
 A aba **Carteira** permite cadastrar um ativo fictício em uma classe salva, registrar uma compra manual e recuperar a posição derivada ao recarregar a página. O servidor valida a propriedade da carteira, calcula quantidade, custo e preço médio e aplica idempotência às compras. A interface apresenta os resultados do servidor e preserva o rascunho em falhas recuperáveis. As regras e os limites estão no [plano de compra manual](MANUAL_PURCHASE_PLAN.md).
 
 - **Backend:** `./mvnw.cmd --no-transfer-progress verify` aprovou 213 de 213 testes, Spotless e build, incluindo PostgreSQL 18.6 via Testcontainers e a aplicação da migration V3.
-- **Frontend:** `npm run check` aprovou 151 de 151 testes Vitest, format-check, lint, typecheck e build.
+- **Frontend:** a verificação local final com `npm run check` aprovou 173 de 173 testes Vitest, formatação, lint, typecheck e build.
 - **Integração local:** com o perfil `local-wallet`, Docker, PostgreSQL e Flyway V3, um ativo fictício recebeu uma compra de 5 unidades a R$ 16,00 com R$ 3,00 de taxa. Após recarregar, a posição manteve quantidade 5, custo de R$ 83,00 e preço médio de R$ 16,60000000.
 - **Inspeção visual:** a Carteira foi conferida em larguras de 1280, 390 e 320 px, nos temas claro e escuro. Nessas combinações, não houve overflow visível, avisos ou erros no console.
 
-Os commits `c8df59b` (backend) e `a37e29d` (frontend) estão na branch de trabalho local. O incremento segue sem push, execução de CI ou publicação. Venda, edição, exclusão e estorno de compras, cotações e integração externa ficam fora desta entrega.
+A revisão final local foi aprovada sem achados críticos ou importantes em aberto. A pré-contagem de dígitos antes da conversão para `BigDecimal` ficou adiada como otimização.
+
+A branch de trabalho local contém `c8df59b` (backend), `a37e29d` (interface de compra manual), `271ec21` (registro das verificações), `e4e56f8` (recuperação do fluxo) e `fb30cdd` (consistência da sessão e dos nomes de classe). O incremento segue sem push, execução de CI ou publicação. Venda, edição, exclusão e estorno de compras, cotações e integração externa ficam fora desta entrega.
 
 ## Correção da carga inicial da carteira
 
@@ -179,7 +181,7 @@ O perfil `demo` aplica headers de segurança antes do filtro de corpo, também e
 
 ## Próximo incremento recomendado
 
-Concluir a revisão e a integração local do INC-013. No roadmap, o próximo passo funcional é revisar a proposta de venda manual do INC-014 e obter aprovação das regras antes de implementar. A validação do Google real segue aguardando configuração e aprovação.
+A revisão e as verificações locais do INC-013 foram concluídas. O próximo incremento funcional é o INC-014, que depende da aprovação das regras de venda manual antes da implementação. A integração da branch e a publicação do INC-013 dependem de decisões separadas. A validação do Google real segue aguardando configuração e aprovação.
 
 ## INC-008B — leitura coerente e nomes compatíveis
 
