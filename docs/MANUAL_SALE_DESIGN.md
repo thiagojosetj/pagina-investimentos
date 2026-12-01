@@ -1,6 +1,6 @@
 # Venda manual — desenho inicial
 
-O INC-014 amplia a carteira local com vendas manuais e um registro unificado de movimentações. O cálculo é educacional e não constitui apuração fiscal. A alteração está em desenvolvimento local e ainda não foi publicada.
+O INC-014 amplia a carteira local com vendas manuais e um registro unificado de movimentações. O cálculo é educacional e não constitui apuração fiscal. A demonstração pública não possui carteira persistente; o fluxo de compra e venda está disponível no ambiente local habilitado.
 
 ## Direção
 
