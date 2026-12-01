@@ -1455,7 +1455,7 @@ describe('private holdings lifecycle', () => {
     expect(state.authenticated).toBe(false)
   })
 
-  it('keeps the same purchase key after a lost response and the wallet remount, and replaces it after an edit', async () => {
+  it('keeps the same purchase key and prevents edits after an uncertain response and remount', async () => {
     const { fetchMock } = server([examplePortfolio()], true)
     const original = fetchMock.getMockImplementation()!
     const attempts: Array<{
@@ -1499,14 +1499,12 @@ describe('private holdings lifecycle', () => {
     )
     expect(attempts[1]).toEqual(attempts[0])
     expect(attempts[0]?.key).toMatch(/^[a-f\d-]{36}$/i)
-    fireEvent.change(screen.getByLabelText('Quantidade'), {
-      target: { value: '4' },
-    })
+    expect(screen.getByLabelText('Quantidade')).toBeDisabled()
     submit()
     expect(await screen.findByText(/Compra registrada/)).toBeVisible()
-    expect(attempts[2]?.key).not.toEqual(attempts[0]?.key)
+    expect(attempts[2]?.key).toEqual(attempts[0]?.key)
     expect(JSON.parse(String(attempts[2]?.body))).toMatchObject({
-      quantity: '4',
+      quantity: '3',
     })
   })
 

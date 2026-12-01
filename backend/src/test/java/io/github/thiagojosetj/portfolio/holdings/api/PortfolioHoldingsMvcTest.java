@@ -68,6 +68,66 @@ class PortfolioHoldingsMvcTest {
   void fixtures() {
     when(clock.instant()).thenReturn(NOW);
     when(repository.lockOwnedAsset(OWNER, PORTFOLIO, ASSET)).thenReturn(true);
+    when(repository.findMovement(PORTFOLIO, "registro"))
+        .thenReturn(
+            Optional.of(
+                new PortfolioHoldingsRepository.Movement(
+                    PURCHASE,
+                    ASSET,
+                    "PURCHASE",
+                    LocalDate.of(2026, 11, 29),
+                    new BigDecimal("2"),
+                    new BigDecimal("10"),
+                    new BigDecimal("1"),
+                    new BigDecimal("21"),
+                    NOW)));
+  }
+
+  @Test
+  void saleRequiresCsrfAndReturnsSimplifiedResult() throws Exception {
+    var sale =
+        new PortfolioHoldingsRepository.Movement(
+            PURCHASE,
+            ASSET,
+            "SALE",
+            LocalDate.of(2026, 11, 29),
+            new BigDecimal("2"),
+            new BigDecimal("10"),
+            new BigDecimal("1"),
+            new BigDecimal("20.00"),
+            NOW);
+    var purchase =
+        new PortfolioHoldingsRepository.Movement(
+            UUID.randomUUID(),
+            ASSET,
+            "PURCHASE",
+            LocalDate.of(2026, 11, 28),
+            new BigDecimal("5"),
+            new BigDecimal("5"),
+            new BigDecimal("0"),
+            new BigDecimal("25.00"),
+            NOW);
+    when(repository.insertSale(eq(PORTFOLIO), eq(OWNER), eq("venda"), any())).thenReturn(true);
+    when(repository.findMovement(PORTFOLIO, "venda")).thenReturn(Optional.of(sale));
+    when(repository.movements(PORTFOLIO, ASSET)).thenReturn(List.of(purchase, sale));
+    var path = ROOT + "/assets/" + ASSET + "/sales";
+    mvc.perform(
+            post(path)
+                .with(authentication(auth()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(VALID_PURCHASE)
+                .header("Idempotency-Key", "venda"))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            post(path)
+                .with(authentication(auth()))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(VALID_PURCHASE)
+                .header("Idempotency-Key", "venda"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.grossProceeds").value("20.00"))
+        .andExpect(jsonPath("$.simplifiedResult").value("9.00"));
   }
 
   @Test
@@ -183,6 +243,19 @@ class PortfolioHoldingsMvcTest {
 
   @Test
   void returnsPositionStringsAndAnExplicitNullAverageForAnEmptyPosition() throws Exception {
+    when(repository.movements(PORTFOLIO, ASSET))
+        .thenReturn(
+            List.of(
+                new PortfolioHoldingsRepository.Movement(
+                    PURCHASE,
+                    ASSET,
+                    "PURCHASE",
+                    LocalDate.of(2026, 11, 29),
+                    new BigDecimal("5"),
+                    new BigDecimal("16"),
+                    new BigDecimal("3"),
+                    new BigDecimal("83.00"),
+                    NOW)));
     var existing =
         new AssetView(ASSET, "Ativo sintético", "TESTE", ALLOCATION_CLASS, "Classe sintética");
     var empty =

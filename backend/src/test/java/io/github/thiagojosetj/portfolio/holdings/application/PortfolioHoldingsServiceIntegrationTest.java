@@ -46,6 +46,149 @@ class PortfolioHoldingsServiceIntegrationTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired PlatformTransactionManager transactionManager;
 
+  @Test
+  void databaseRejectsSaleExceedingCombinedLimit() {
+    var f = fixture();
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    """
+        INSERT INTO portfolio_movement (id, portfolio_id, asset_id, trade_date, quantity, unit_price,
+          fee, gross_cost, idempotency_key, created_by, created_at, movement_type)
+        VALUES (?, ?, ?, '2026-11-29', 1, 1000000000, 0.01, 1000000000, 'limite', ?, '2026-11-30T02:59:59Z', 'SALE')
+        """,
+                    UUID.randomUUID(),
+                    f.portfolio(),
+                    f.asset(),
+                    f.owner()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void saleChecksOwnershipAndFullSaleClearsCost() {
+    var f = fixture();
+    var other = fixture();
+    buy(f, "compra-integral", "3", "10", "1");
+    assertThatThrownBy(
+            () ->
+                service.recordSale(
+                    other.owner(), f.portfolio(), f.asset(), "alheia", TODAY, "1", "15", "0"))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    var sale =
+        service.recordSale(f.owner(), f.portfolio(), f.asset(), "integral", TODAY, "3", "15", "1");
+    assertThat(sale.result()).isEqualByComparingTo("13.00");
+    var position = service.findPositions(f.owner(), f.portfolio()).getFirst().amounts();
+    assertThat(position.quantity()).isEqualByComparingTo("0");
+    assertThat(position.totalCost()).isEqualByComparingTo("0.00");
+    assertThat(position.averagePrice()).isNull();
+  }
+
+  @Test
+  void retroactiveSaleCannotInvalidateLaterSale() {
+    var f = fixture();
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "historica", "2026-11-27", "5", "10", "0");
+    service.recordSale(
+        f.owner(), f.portfolio(), f.asset(), "posterior", "2026-11-29", "4", "12", "0");
+    assertThatThrownBy(
+            () ->
+                service.recordSale(
+                    f.owner(),
+                    f.portfolio(),
+                    f.asset(),
+                    "retroativa",
+                    "2026-11-28",
+                    "2",
+                    "12",
+                    "0"))
+        .isInstanceOf(
+            io.github.thiagojosetj.portfolio.holdings.domain.HoldingsValidationException.class);
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().amounts().quantity())
+        .isEqualByComparingTo("1");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM portfolio_movement WHERE portfolio_id = ? AND idempotency_key = 'retroativa'",
+                Integer.class,
+                f.portfolio()))
+        .isZero();
+  }
+
+  @Test
+  void concurrentSalesCannotOversell() throws Exception {
+    var f = fixture();
+    buy(f, "base-concorrente", "5", "10", "0");
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var start = new java.util.concurrent.CountDownLatch(1);
+      var tasks =
+          java.util.stream.IntStream.range(0, 2)
+              .mapToObj(
+                  i ->
+                      executor.submit(
+                          () -> {
+                            start.await();
+                            try {
+                              service.recordSale(
+                                  f.owner(),
+                                  f.portfolio(),
+                                  f.asset(),
+                                  "concorrente-" + i,
+                                  TODAY,
+                                  "4",
+                                  "10",
+                                  "0");
+                              return true;
+                            } catch (
+                                io.github.thiagojosetj.portfolio.holdings.domain
+                                        .HoldingsValidationException
+                                    e) {
+                              return false;
+                            }
+                          }))
+              .toList();
+      start.countDown();
+      assertThat(
+              tasks.stream()
+                  .map(
+                      task -> {
+                        try {
+                          return task.get(20, TimeUnit.SECONDS);
+                        } catch (Exception e) {
+                          throw new RuntimeException(e);
+                        }
+                      })
+                  .filter(Boolean::booleanValue)
+                  .count())
+          .isEqualTo(1);
+    }
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().amounts().quantity())
+        .isEqualByComparingTo("1");
+  }
+
+  @Test
+  void saleRebuildsPositionAndRejectsOverselling() {
+    var f = fixture();
+    buy(f, "compra-venda", "5", "10", "0");
+    var sale =
+        service.recordSale(f.owner(), f.portfolio(), f.asset(), "venda-1", TODAY, "2", "15", "1");
+    assertThat(sale.created()).isTrue();
+    assertThat(
+            service
+                .recordSale(f.owner(), f.portfolio(), f.asset(), "venda-1", TODAY, "2", "15", "1")
+                .created())
+        .isFalse();
+    var position = service.findPositions(f.owner(), f.portfolio()).getFirst().amounts();
+    assertThat(position.quantity()).isEqualByComparingTo("3");
+    assertThat(position.totalCost()).isEqualByComparingTo("30.00");
+    assertThatThrownBy(
+            () ->
+                service.recordSale(
+                    f.owner(), f.portfolio(), f.asset(), "venda-excessiva", TODAY, "4", "15", "0"))
+        .isInstanceOf(
+            io.github.thiagojosetj.portfolio.holdings.domain.HoldingsValidationException.class);
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().amounts().quantity())
+        .isEqualByComparingTo("3");
+  }
+
   @TestConfiguration(proxyBeanMethods = false)
   static class TestClock {
     @Bean

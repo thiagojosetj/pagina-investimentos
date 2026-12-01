@@ -78,7 +78,12 @@ export interface HoldingsDraft {
     code: string
     outcomeUncertain: boolean
   }
-  purchase: PurchaseRequest & { assetId: string; key: string | null }
+  purchase: PurchaseRequest & {
+    assetId: string
+    key: string | null
+    movementType: 'purchase' | 'sale'
+    outcomeUncertain: boolean
+  }
 }
 
 export const emptyHoldingsDraft: HoldingsDraft = {
@@ -90,6 +95,8 @@ export const emptyHoldingsDraft: HoldingsDraft = {
     unitPrice: '',
     fee: '',
     key: null,
+    movementType: 'purchase',
+    outcomeUncertain: false,
   },
 }
 

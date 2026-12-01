@@ -5,6 +5,7 @@ import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.Posit
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
 import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -63,7 +64,7 @@ public class PortfolioHoldingsRepository {
         SELECT a.id
         FROM portfolio_asset a JOIN portfolio p ON p.id = a.portfolio_id
         WHERE p.owner_user_id = :owner AND p.id = :portfolio AND a.id = :asset
-        FOR KEY SHARE OF a
+        FOR UPDATE OF a
         """)
         .param("owner", owner)
         .param("portfolio", portfolio)
@@ -73,11 +74,83 @@ public class PortfolioHoldingsRepository {
         .isPresent();
   }
 
+  public record Movement(
+      UUID id,
+      UUID assetId,
+      String type,
+      LocalDate date,
+      BigDecimal quantity,
+      BigDecimal price,
+      BigDecimal fee,
+      BigDecimal amount,
+      java.time.Instant createdAt) {}
+
+  public Optional<Movement> findMovement(UUID portfolio, String key) {
+    return jdbc.sql(
+            """
+        SELECT id, asset_id, movement_type, trade_date, quantity, unit_price, fee, gross_cost, created_at
+        FROM portfolio_movement WHERE portfolio_id = :portfolio AND idempotency_key = :key
+        """)
+        .param("portfolio", portfolio)
+        .param("key", key)
+        .query((row, index) -> movement(row))
+        .optional();
+  }
+
+  private static Movement movement(ResultSet row) throws SQLException {
+    return new Movement(
+        row.getObject("id", UUID.class),
+        row.getObject("asset_id", UUID.class),
+        row.getString("movement_type"),
+        row.getObject("trade_date", LocalDate.class),
+        row.getBigDecimal("quantity"),
+        row.getBigDecimal("unit_price"),
+        row.getBigDecimal("fee"),
+        row.getBigDecimal("gross_cost"),
+        row.getObject("created_at", OffsetDateTime.class).toInstant());
+  }
+
+  public List<Movement> movements(UUID portfolio, UUID asset) {
+    return jdbc.sql(
+            """
+        SELECT id, asset_id, movement_type, trade_date, quantity, unit_price, fee, gross_cost, created_at
+        FROM portfolio_movement WHERE portfolio_id = :portfolio AND asset_id = :asset
+        ORDER BY trade_date, created_at, movement_order
+        """)
+        .param("portfolio", portfolio)
+        .param("asset", asset)
+        .query((row, index) -> movement(row))
+        .list();
+  }
+
+  public boolean insertSale(UUID portfolio, UUID author, String key, Movement sale) {
+    return jdbc.sql(
+                """
+        INSERT INTO portfolio_movement (id, portfolio_id, asset_id, trade_date, quantity, unit_price,
+          fee, gross_cost, idempotency_key, created_by, created_at, movement_type)
+        VALUES (:id, :portfolio, :asset, :date, :quantity, :price, :fee, :amount, :key, :author, :created, 'SALE')
+        ON CONFLICT (portfolio_id, idempotency_key) DO NOTHING
+        """)
+            .param("id", sale.id())
+            .param("portfolio", portfolio)
+            .param("asset", sale.assetId())
+            .param("date", sale.date())
+            .param("quantity", sale.quantity())
+            .param("price", sale.price())
+            .param("fee", sale.fee())
+            .param("amount", sale.amount())
+            .param("key", key)
+            .param("author", author)
+            .param("created", sale.createdAt().atOffset(ZoneOffset.UTC))
+            .update()
+        == 1;
+  }
+
   public boolean insertPurchase(UUID portfolio, UUID author, String key, PurchaseView purchase) {
     var amounts = purchase.amounts();
     return jdbc.sql(
                 """
-        INSERT INTO portfolio_purchase (id, portfolio_id, asset_id, trade_date, quantity, unit_price,
+        INSERT INTO portfolio_movement (id, portfolio_id, asset_id, trade_date, quantity, unit_price,
                                         fee, gross_cost, idempotency_key, created_by, created_at)
         VALUES (:id, :portfolio, :asset, :day, :quantity, :price, :fee, :gross, :key, :author, :now)
         ON CONFLICT (portfolio_id, idempotency_key) DO NOTHING
@@ -122,17 +195,14 @@ public class PortfolioHoldingsRepository {
   }
 
   public List<Optional<PositionView>> findOwnedPositionRows(UUID owner, UUID portfolio) {
-    // Keep the portfolio row on an empty asset list and use unrestricted NUMERIC sums.
+    // Keep the portfolio row on an empty asset list.
     return jdbc.sql(
             """
-        SELECT a.id AS asset_id, a.name, a.code, a.allocation_class_id, c.name AS class_name,
-               coalesce(sum(pu.quantity), 0) AS quantity, coalesce(sum(pu.gross_cost), 0) AS total_cost
+        SELECT a.id AS asset_id, a.name, a.code, a.allocation_class_id, c.name AS class_name
         FROM portfolio p
         LEFT JOIN portfolio_asset a ON a.portfolio_id = p.id
         LEFT JOIN allocation_class c ON c.portfolio_id = p.id AND c.id = a.allocation_class_id
-        LEFT JOIN portfolio_purchase pu ON pu.portfolio_id = p.id AND pu.asset_id = a.id
         WHERE p.owner_user_id = :owner AND p.id = :portfolio
-        GROUP BY a.id, c.name
         ORDER BY a.name, a.id
         """)
         .param("owner", owner)
@@ -154,8 +224,6 @@ public class PortfolioHoldingsRepository {
             row.getObject("allocation_class_id", UUID.class),
             row.getString("class_name"));
     return Optional.of(
-        new PositionView(
-            asset,
-            PositionAmounts.from(row.getBigDecimal("quantity"), row.getBigDecimal("total_cost"))));
+        new PositionView(asset, PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO)));
   }
 }

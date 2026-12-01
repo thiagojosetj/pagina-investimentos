@@ -5,9 +5,12 @@ import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.Posit
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseResult;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
 import io.github.thiagojosetj.portfolio.holdings.domain.HoldingsValidationException;
+import io.github.thiagojosetj.portfolio.holdings.domain.MovementPosition;
+import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.TradeDatePolicy;
 import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository.Movement;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioNotFoundException;
 import java.time.Clock;
 import java.time.Instant;
@@ -70,6 +73,9 @@ public class PortfolioHoldingsService {
     var candidate = new PurchaseView(UUID.randomUUID(), asset, tradeDate, amounts, now);
     boolean created = repository.insertPurchase(portfolio, owner, idempotencyKey, candidate);
 
+    var existing = repository.findMovement(portfolio, idempotencyKey).orElseThrow();
+    if (!existing.type().equals("PURCHASE")) throw new IdempotencyConflictException();
+
     // At READ COMMITTED this separate statement sees the winner after ON CONFLICT waits.
     PurchaseView persisted = repository.findPurchase(portfolio, idempotencyKey);
     if (!created
@@ -78,16 +84,89 @@ public class PortfolioHoldingsService {
             || !persisted.amounts().sameValues(amounts))) {
       throw new IdempotencyConflictException();
     }
+    if (created) rebuild(repository.movements(portfolio, asset));
     return new PurchaseResult(created, persisted);
   }
 
-  @Transactional(readOnly = true)
+  public record SaleResult(boolean created, Movement sale, java.math.BigDecimal result) {}
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public SaleResult recordSale(
+      UUID owner,
+      UUID portfolio,
+      UUID asset,
+      String key,
+      String date,
+      String quantity,
+      String price,
+      String fee) {
+    if (!repository.lockOwnedAsset(owner, portfolio, asset)) throw new PortfolioNotFoundException();
+    String normalizedKey = normalize("Idempotency-Key", key, 64, false);
+    Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    LocalDate day = TradeDatePolicy.validate(date, now);
+    var amounts = PurchaseAmounts.from(quantity, price, fee);
+    var candidate =
+        new Movement(
+            UUID.randomUUID(),
+            asset,
+            "SALE",
+            day,
+            amounts.quantity(),
+            amounts.unitPrice(),
+            amounts.fee(),
+            amounts.grossCost().subtract(amounts.fee()),
+            now);
+    boolean created = repository.insertSale(portfolio, owner, normalizedKey, candidate);
+    var persisted = repository.findMovement(portfolio, normalizedKey).orElseThrow();
+    if (!created
+        && (!persisted.type().equals("SALE")
+            || !persisted.assetId().equals(asset)
+            || !persisted.date().equals(day)
+            || persisted.quantity().compareTo(amounts.quantity()) != 0
+            || persisted.price().compareTo(amounts.unitPrice()) != 0
+            || persisted.fee().compareTo(amounts.fee()) != 0))
+      throw new IdempotencyConflictException();
+    var movements = repository.movements(portfolio, asset);
+    var position = MovementPosition.empty();
+    java.math.BigDecimal result = null;
+    for (var movement : movements) {
+      if (movement.type().equals("PURCHASE")) {
+        position = position.purchase(movement.quantity(), movement.amount());
+      } else {
+        var sale = position.sale(movement.quantity(), movement.amount(), movement.fee());
+        if (movement.id().equals(persisted.id())) result = sale.result();
+        position = sale.remaining();
+      }
+    }
+    return new SaleResult(created, persisted, java.util.Objects.requireNonNull(result));
+  }
+
+  private static MovementPosition rebuild(List<Movement> movements) {
+    var position = MovementPosition.empty();
+    for (var movement : movements) {
+      position =
+          movement.type().equals("PURCHASE")
+              ? position.purchase(movement.quantity(), movement.amount())
+              : position.sale(movement.quantity(), movement.amount(), movement.fee()).remaining();
+    }
+    return position;
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<PositionView> findPositions(UUID owner, UUID portfolio) {
     var rows = repository.findOwnedPositionRows(owner, portfolio);
     if (rows.isEmpty()) {
       throw new PortfolioNotFoundException();
     }
-    return rows.stream().flatMap(Optional::stream).toList();
+    return rows.stream()
+        .flatMap(Optional::stream)
+        .map(
+            row -> {
+              var position = rebuild(repository.movements(portfolio, row.asset().id()));
+              return new PositionView(
+                  row.asset(), PositionAmounts.from(position.quantity(), position.cost()));
+            })
+        .toList();
   }
 
   private static String normalize(String field, String input, int maxLength, boolean optional) {

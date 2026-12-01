@@ -499,8 +499,8 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
           <p className="eyebrow">Sua carteira</p>
           <h1 id="wallet-title">Comece pelas suas metas.</h1>
           <p>
-            Defina suas metas por classe, registre compras manuais e consulte as
-            posições da carteira.
+            Defina suas metas por classe, registre compras e vendas manuais e
+            consulte as posições da carteira.
           </p>
         </div>
       </div>

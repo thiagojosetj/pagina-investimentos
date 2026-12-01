@@ -9,6 +9,7 @@ import {
   createAsset,
   readPositions,
   recordPurchase,
+  recordSale,
   WalletApiError,
 } from './api'
 import { emptyHoldingsDraft, purchaseRequest } from './contracts'
@@ -220,6 +221,28 @@ export function PortfolioHoldings({
           asset: { ...previous.asset, outcomeUncertain: false },
         }))
       }
+      if (
+        kind === 'purchase' &&
+        (!draft.purchase.outcomeUncertain ||
+          [
+            'availableQuantity',
+            'quantity',
+            'unitPrice',
+            'fee',
+            'grossCost',
+            'tradeDate',
+          ].some(
+            (field) => error.code === `invalid-holdings-request:${field}`,
+          )) &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408
+      ) {
+        updateDraft((previous) => ({
+          ...previous,
+          purchase: { ...previous.purchase, outcomeUncertain: false },
+        }))
+      }
       if (error.status === 401) {
         onSessionExpired(error)
       } else if (error.status === 404) {
@@ -230,11 +253,17 @@ export function PortfolioHoldings({
           error:
             kind === 'asset'
               ? 'A classe do ativo não está disponível. Confira as classes salvas.'
-              : 'O ativo da compra não está disponível. Confira as posições.',
+              : `O ativo da ${draft.purchase.movementType === 'sale' ? 'venda' : 'compra'} não está disponível. Confira as posições.`,
         })
         reloadPositions()
       } else {
-        setFeedback({ error: error.message })
+        setFeedback({
+          error:
+            kind === 'purchase' &&
+            (error.status === 0 || error.status >= 500 || error.status === 408)
+              ? 'Não foi possível conectar à API ou confirmar a movimentação. Tente novamente com os mesmos dados neste formulário.'
+              : error.message,
+        })
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -263,6 +292,7 @@ export function PortfolioHoldings({
   }
 
   const { asset, purchase } = draft
+  const movementType = purchase.movementType
   const classSelected = targets.some(({ id }) => id === asset.allocationClassId)
   const assetSelected = positions.some(
     ({ assetId }) => assetId === purchase.assetId,
@@ -309,7 +339,7 @@ export function PortfolioHoldings({
       aria-labelledby="wallet-holdings-title"
     >
       <p className="eyebrow">03 / Registrar</p>
-      <h2 id="wallet-holdings-title">Ativos, compras e posições</h2>
+      <h2 id="wallet-holdings-title">Ativos, movimentações e posições</h2>
       <div className="wallet-holdings-forms">
         <form
           aria-labelledby="wallet-asset-title"
@@ -403,36 +433,71 @@ export function PortfolioHoldings({
               const key = purchase.key ?? crypto.randomUUID()
               updateDraft((previous) => ({
                 ...previous,
-                purchase: { ...previous.purchase, key },
+                purchase: { ...previous.purchase, key, outcomeUncertain: true },
               }))
-              const recorded = await recordPurchase(
-                portfolioId,
-                purchase.assetId,
-                purchaseRequest(purchase),
-                key,
-                signal,
-              )
+              const request = purchaseRequest(purchase)
+              const recorded =
+                movementType === 'purchase'
+                  ? await recordPurchase(
+                      portfolioId,
+                      purchase.assetId,
+                      request,
+                      key,
+                      signal,
+                    )
+                  : await recordSale(
+                      portfolioId,
+                      purchase.assetId,
+                      request,
+                      key,
+                      signal,
+                    )
               if (!signal.aborted)
                 updateDraft((previous) => ({
                   ...previous,
                   purchase: {
                     ...emptyHoldingsDraft.purchase,
-                    assetId: recorded.assetId,
+                    assetId: purchase.assetId,
+                    movementType,
                   },
                 }))
-              return `Compra registrada. Custo bruto de R$ ${decimalLabel(recorded.grossCost)}.`
+              return typeof recorded !== 'string'
+                ? `Compra registrada. Custo bruto de R$ ${decimalLabel(recorded.grossCost)}.`
+                : `Venda registrada. Resultado simplificado: R$ ${decimalLabel(recorded)}. Não inclui impostos.`
             })
           }}
         >
-          <h3 id="wallet-purchase-title">Registrar compra</h3>
+          <h3 id="wallet-purchase-title">
+            {movementType === 'purchase'
+              ? 'Registrar compra'
+              : 'Registrar venda'}
+          </h3>
+          <label>
+            Tipo de movimentação
+            <select
+              value={movementType}
+              disabled={formsDisabled || purchase.outcomeUncertain}
+              onChange={(event) => {
+                editPurchase({
+                  movementType: event.target.value as 'purchase' | 'sale',
+                })
+              }}
+            >
+              <option value="purchase">Compra</option>
+              <option value="sale">Venda</option>
+            </select>
+          </label>
           <fieldset
             className="wallet-purchase-fields"
             disabled={formsDisabled || positions.length === 0}
           >
             <label className="wallet-purchase-asset">
-              Ativo da compra
+              {movementType === 'purchase'
+                ? 'Ativo da compra'
+                : 'Ativo da venda'}
               <select
                 value={assetSelected ? purchase.assetId : ''}
+                disabled={purchase.outcomeUncertain}
                 required
                 onChange={(event) =>
                   editPurchase({ assetId: event.target.value })
@@ -454,9 +519,10 @@ export function PortfolioHoldings({
               </select>
             </label>
             <label>
-              Data da compra
+              {movementType === 'purchase' ? 'Data da compra' : 'Data da venda'}
               <input
                 type="date"
+                disabled={purchase.outcomeUncertain}
                 value={purchase.tradeDate}
                 required
                 onChange={(event) =>
@@ -468,6 +534,7 @@ export function PortfolioHoldings({
               Quantidade
               <input
                 inputMode="decimal"
+                disabled={purchase.outcomeUncertain}
                 value={purchase.quantity}
                 required
                 onChange={(event) =>
@@ -479,6 +546,7 @@ export function PortfolioHoldings({
               Preço unitário (R$)
               <input
                 inputMode="decimal"
+                disabled={purchase.outcomeUncertain}
                 value={purchase.unitPrice}
                 required
                 onChange={(event) =>
@@ -490,29 +558,42 @@ export function PortfolioHoldings({
               Taxa (R$)
               <input
                 inputMode="decimal"
+                disabled={purchase.outcomeUncertain}
                 value={purchase.fee}
                 onChange={(event) => editPurchase({ fee: event.target.value })}
               />
             </label>
             <p className="wallet-hint">
               Use vírgula ou ponto para os decimais, sem separar milhares. A
-              taxa é opcional. Compras registradas não podem ser editadas.
+              taxa é opcional. Movimentações registradas não podem ser editadas.
             </p>
             <button
               type="submit"
               className="wallet-primary"
               disabled={loading || !purchaseReady}
             >
-              Registrar compra
+              {movementType === 'purchase'
+                ? 'Registrar compra'
+                : 'Registrar venda'}
             </button>
           </fieldset>
+          {purchase.outcomeUncertain && pendingMutation !== 'purchase' && (
+            <p role="status" className="wallet-notice">
+              Resultado incerto. Reenvie os mesmos dados para confirmar sem
+              duplicar a movimentação.
+            </p>
+          )}
           {pendingMutation === 'purchase' && (
             <p
               role="status"
-              aria-label="Envio de compra"
+              aria-label={
+                movementType === 'sale' ? 'Envio de venda' : 'Envio de compra'
+              }
               className="wallet-notice"
             >
-              Registrando compra…
+              {movementType === 'sale'
+                ? 'Registrando venda…'
+                : 'Registrando compra…'}
             </p>
           )}
           <HoldingFeedback feedback={purchaseFeedback} />
@@ -568,7 +649,7 @@ export function PortfolioHoldings({
                         <dt>Preço médio</dt>
                         <dd>
                           {position.averagePrice === null
-                            ? 'Sem compras'
+                            ? 'Sem posição'
                             : `R$ ${decimalLabel(position.averagePrice)}`}
                         </dd>
                       </div>

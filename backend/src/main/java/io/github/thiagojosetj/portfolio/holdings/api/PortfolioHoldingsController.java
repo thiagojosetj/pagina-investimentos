@@ -81,6 +81,49 @@ public class PortfolioHoldingsController {
             .toList());
   }
 
+  @PostMapping("/assets/{assetId}/sales")
+  public ResponseEntity<SaleResponse> recordSale(
+      @AuthenticationPrincipal SessionPrincipal user,
+      @PathVariable UUID portfolioId,
+      @PathVariable UUID assetId,
+      @RequestHeader(name = "Idempotency-Key", required = false) String key,
+      @RequestBody CreatePurchaseRequest request) {
+    var result =
+        service.recordSale(
+            user.userId(),
+            portfolioId,
+            assetId,
+            key,
+            request.tradeDate(),
+            request.quantity(),
+            request.unitPrice(),
+            request.fee());
+    var sale = result.sale();
+    return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+        .body(
+            new SaleResponse(
+                sale.id(),
+                sale.assetId(),
+                sale.date().toString(),
+                sale.quantity().toPlainString(),
+                sale.price().toPlainString(),
+                sale.fee().toPlainString(),
+                sale.amount().toPlainString(),
+                result.result().toPlainString(),
+                sale.createdAt().toString()));
+  }
+
+  public record SaleResponse(
+      UUID id,
+      UUID assetId,
+      String tradeDate,
+      String quantity,
+      String unitPrice,
+      String fee,
+      String grossProceeds,
+      String simplifiedResult,
+      String createdAt) {}
+
   public record CreateAssetRequest(
       @JsonDeserialize(using = StrictStringDeserializer.class) String name,
       @JsonDeserialize(using = StrictStringDeserializer.class) String code,

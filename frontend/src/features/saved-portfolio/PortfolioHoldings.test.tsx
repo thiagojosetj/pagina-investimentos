@@ -82,6 +82,20 @@ function server(initial: PortfolioPosition[] = [position]) {
     positions = [position]
     return Response.json(purchase, { status: 201 })
   })
+  const saleRequest = vi.fn(async (_options: RequestInit) => {
+    positions = [
+      {
+        ...position,
+        quantity: '2.0000000000',
+        totalCost: '33.20',
+        averagePrice: '16.60000000',
+      },
+    ]
+    return Response.json(
+      { id: 'sale', assetId, grossProceeds: '60.00', simplifiedResult: '8.20' },
+      { status: 201 },
+    )
+  })
   vi.stubGlobal('fetch', async (path: string, options: RequestInit = {}) => {
     switch (path) {
       case '/api/v1/session':
@@ -127,6 +141,8 @@ function server(initial: PortfolioPosition[] = [position]) {
         return assetRequest(options)
       case `${base}/assets/${assetId}/purchases`:
         return purchaseRequest(options)
+      case `${base}/assets/${assetId}/sales`:
+        return saleRequest(options)
       default:
         throw new Error(`Unexpected URL: ${path}`)
     }
@@ -135,6 +151,7 @@ function server(initial: PortfolioPosition[] = [position]) {
     positionRequest,
     assetRequest,
     purchaseRequest,
+    saleRequest,
     setPositions: (value: typeof initial) => {
       positions = value
     },
@@ -164,6 +181,88 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it.each([
+    ['availableQuantity', /ultrapassa a quantidade disponível/],
+    ['quantity', /quantidade positiva/],
+    ['tradeDate', /data da movimentação/],
+  ])(
+    'unlocks an uncertain sale after a definitive %s rejection',
+    async (field, message) => {
+      const api = server()
+      api.saleRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+      api.saleRequest.mockResolvedValueOnce(
+        Response.json(
+          { code: 'invalid-holdings-request', field },
+          { status: 400 },
+        ),
+      )
+      render(<SavedPortfolio />)
+      await screen.findByRole('option', { name: /Ativo sintético/ })
+      change('Tipo de movimentação', 'sale')
+      change('Ativo da venda', assetId)
+      change('Data da venda', tradeDate)
+      change('Quantidade', '6')
+      change('Preço unitário (R$)', '20')
+      fireEvent.click(button('Registrar venda'))
+      await screen.findByText(/Resultado incerto/)
+      fireEvent.click(button('Registrar venda'))
+      await screen.findByText(message)
+      expect(screen.getByLabelText('Quantidade')).toBeEnabled()
+      change('Quantidade', '3')
+      fireEvent.click(button('Registrar venda'))
+      await screen.findByText(/Venda registrada/)
+      const keys = api.saleRequest.mock.calls.map(([request]) =>
+        new Headers(request.headers).get('Idempotency-Key'),
+      )
+      expect(keys[1]).toBe(keys[0])
+      expect(keys[2]).not.toBe(keys[0])
+    },
+  )
+  it('retries an uncertain sale with the original key and prevents changing its facts', async () => {
+    const api = server()
+    api.saleRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    api.saleRequest.mockResolvedValueOnce(Response.json({}, { status: 403 }))
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    change('Tipo de movimentação', 'sale')
+    change('Ativo da venda', assetId)
+    change('Data da venda', tradeDate)
+    change('Quantidade', '3')
+    change('Preço unitário (R$)', '20')
+    fireEvent.click(button('Registrar venda'))
+    expect(await screen.findByText(/Resultado incerto/)).toBeVisible()
+    expect(screen.getByLabelText('Tipo de movimentação')).toBeDisabled()
+    expect(screen.getByLabelText('Quantidade')).toBeDisabled()
+    fireEvent.click(button('Registrar venda'))
+    expect(await screen.findByText(/autorizar esta operação/)).toBeVisible()
+    expect(screen.getByLabelText('Tipo de movimentação')).toBeDisabled()
+    fireEvent.click(button('Registrar venda'))
+    await screen.findByText(/Venda registrada/)
+    expect(api.saleRequest).toHaveBeenCalledTimes(3)
+    const keys = api.saleRequest.mock.calls.map(([request]) =>
+      new Headers(request.headers).get('Idempotency-Key'),
+    )
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).toBe(keys[0])
+  })
+  it('registers a sale and presents its simplified non-tax result', async () => {
+    const api = server()
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    change('Tipo de movimentação', 'sale')
+    change('Ativo da venda', assetId)
+    change('Data da venda', tradeDate)
+    change('Quantidade', '3')
+    change('Preço unitário (R$)', '20')
+    change('Taxa (R$)', '2')
+    fireEvent.click(button('Registrar venda'))
+    await screen.findByText(
+      /Resultado simplificado: R\$ 8,20.*Não inclui impostos/,
+    )
+    expect(api.saleRequest).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('2,0000000000')).toBeVisible()
+  })
   it('distinguishes visually identical labels with different whitespace and preserves stored names', async () => {
     const first = {
       ...position,
@@ -428,7 +527,7 @@ describe('PortfolioHoldings', () => {
     change('Data da compra', '2099-11-10')
     fireEvent.click(button('Registrar compra'))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /data da compra.*futura/i,
+      /data da movimentação.*futura/i,
     )
     expect(screen.getByLabelText('Data da compra')).toHaveValue('2099-11-10')
   })
@@ -451,10 +550,10 @@ describe('PortfolioHoldings', () => {
       allocationClassId: 'class-b',
     })
     const holdings = screen.getByRole('region', {
-      name: 'Ativos, compras e posições',
+      name: 'Ativos, movimentações e posições',
     })
     expect(await within(holdings).findByText('R$ 0,00')).toBeVisible()
-    expect(within(holdings).getByText('Sem compras')).toBeVisible()
+    expect(within(holdings).getByText('Sem posição')).toBeVisible()
   })
 
   it('shows pending controls, confirms the purchase and renders server totals for the approved example', async () => {

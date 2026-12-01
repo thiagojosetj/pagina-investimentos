@@ -243,16 +243,17 @@ describe('manual holdings API', () => {
       )
       await expect(result).rejects.toMatchObject({ status })
       await expect(result).rejects.not.toThrow('internal backend detail')
-      if (status === 409) await expect(result).rejects.toThrow(/outra compra/)
+      if (status === 409)
+        await expect(result).rejects.toThrow(/outra movimentação/)
     },
   )
 
   it.each([
-    ['tradeDate', /data da compra.*futura/i],
+    ['tradeDate', /data da movimentação.*futura/i],
     ['quantity', /quantidade.*10 casas decimais/i],
     ['unitPrice', /preço unitário.*8 casas decimais/i],
     ['fee', /taxa.*2 casas decimais/i],
-    ['grossCost', /custo bruto.*R\$ 1 bilhão/i],
+    ['grossCost', /valor da movimentação.*R\$ 1 bilhão/i],
     ['unknown', /Confira os dados informados/],
   ])(
     'safely describes the purchase validation field %s',

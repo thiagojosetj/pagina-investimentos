@@ -50,9 +50,13 @@ function isPortfolio(value: unknown): value is SavedPortfolio {
 const purchaseValidationMessages = new Map([
   [
     'tradeDate',
-    'Confira a data da compra. Compras com data futura são rejeitadas.',
+    'Confira a data da movimentação. Datas futuras são rejeitadas.',
   ],
   ['quantity', 'Informe uma quantidade positiva com até 10 casas decimais.'],
+  [
+    'availableQuantity',
+    'A venda ultrapassa a quantidade disponível no histórico do ativo.',
+  ],
   ['unitPrice', 'Informe um preço unitário positivo com até 8 casas decimais.'],
   [
     'fee',
@@ -60,7 +64,7 @@ const purchaseValidationMessages = new Map([
   ],
   [
     'grossCost',
-    'O custo bruto da compra deve ser de até R$ 1 bilhão. Revise quantidade, preço unitário e taxa.',
+    'O valor da movimentação com taxa deve ser de até R$ 1 bilhão. Revise quantidade, preço unitário e taxa.',
   ],
 ])
 
@@ -98,7 +102,12 @@ async function request(
           typeof problem.field === 'string'
         ) {
           const message = purchaseValidationMessages.get(problem.field)
-          if (message) throw new WalletApiError(400, message)
+          if (message)
+            throw new WalletApiError(
+              400,
+              message,
+              `invalid-holdings-request:${problem.field}`,
+            )
         }
         if (response.status === 409 && isObject(problem)) {
           if (problem.code === 'allocation-class-in-use')
@@ -110,7 +119,7 @@ async function request(
           if (problem.code === 'idempotency-conflict')
             throw new WalletApiError(
               409,
-              'Esta tentativa já foi usada para outra compra. Confira as posições antes de alterar os dados e enviar de novo.',
+              'Esta tentativa já foi usada para outra movimentação. Confira as posições antes de alterar os dados e enviar de novo.',
               problem.code,
             )
         }
@@ -296,6 +305,32 @@ export async function recordPurchase(
   )
   if (!isPurchase(value, assetId)) return invalidResponse()
   return value
+}
+
+export async function recordSale(
+  portfolioId: string,
+  assetId: string,
+  body: PurchaseRequest,
+  key: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const value = await mutate(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/assets/${encodeURIComponent(assetId)}/sales`,
+    'POST',
+    signal,
+    body,
+    { 'Idempotency-Key': key },
+  )
+  if (
+    !isObject(value) ||
+    typeof value.id !== 'string' ||
+    value.assetId !== assetId ||
+    !isDecimal(value.grossProceeds, 2) ||
+    typeof value.simplifiedResult !== 'string' ||
+    !/^-?\d+\.\d{2}$/.test(value.simplifiedResult)
+  )
+    invalidResponse()
+  return (value as { simplifiedResult: string }).simplifiedResult
 }
 
 export async function readSession(signal: AbortSignal): Promise<WalletSession> {

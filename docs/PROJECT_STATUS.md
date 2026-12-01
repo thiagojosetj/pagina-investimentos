@@ -1,5 +1,11 @@
 # Status do projeto
 
+## INC-014 — venda manual verificada localmente
+
+A implementação local reúne compras e vendas em `portfolio_movement`, preserva compras existentes na migration V4 e deriva a posição pelo custo médio proporcional. A venda é imutável, idempotente e verifica saldo em toda a sequência de movimentações. O resultado mostrado é simplificado e não inclui impostos. O incremento não foi publicado.
+
+Verificações locais: a suíte completa passou com 222 testes backend e PostgreSQL; a verificação frontend posterior passou com 178 testes. Os testes cobrem upgrade com compra anterior, concorrência, venda retroativa, venda total, ownership, CSRF e recuperação de resposta perdida. No navegador, uma compra e uma venda sintéticas foram persistidas em banco temporário separado; após recarregar, a posição e o custo permaneceram corretos.
+
 **Atualizado em:** 29 de novembro de 2026
 
 ## INC-013 — Compra manual e posição derivada
