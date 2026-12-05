@@ -1,6 +1,6 @@
 # Status do projeto
 
-**Última verificação integral local (05/12/2026):** 258 testes backend com Docker/PostgreSQL 18.6 e 196 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+**Última verificação integral local (05/12/2026):** 258 testes backend com Docker/PostgreSQL 18.6 e 198 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
 
 ## INC-015 — Cotação manual e valor estimado por posição
 
@@ -248,6 +248,12 @@ Implementado localmente em 05/12/2026: a carteira salva oferece uma fotografia p
 Implementada e validada localmente em 05/12/2026. A carteira selecionada exibe metas, subtotal, posições, valor individual, fonte/data e possível defasagem da mesma fotografia autenticada consumida pelo simulador. O backend acrescenta o total da carteira ao GET: soma os subtotais completos já arredondados ou devolve `null` quando houver classe incompleta. A tela identifica o ativo sem cotação, permite atualizar a fotografia e descarta a anterior durante a atualização, na troca de carteira e no logout. O teste de integração passa uma fotografia fictícia com duas posições de 0,5 unidade cotadas a R$ 0,01 ao motor real de aportes: cada posição vale R$ 0,01 e classe, total da carteira e patrimônio atual do simulador valem R$ 0,02.
 
 `npm ci` instalou 102 pacotes. `scripts/check.ps1` com Docker/PostgreSQL 18.6 passou com 258 testes backend e 196 frontend em 12 arquivos, além de formatação, lint, tipos e builds. A revisão independente não encontrou falha reproduzível. No navegador local com banco descartável, uma compra fictícia de 3,5 unidades sem cotação exibiu avaliação incompleta e o nome do ativo; após cotação de R$ 10,12345678, posição, classe, total da carteira e patrimônio inicial no simulador exibiram R$ 35,43. O aporte foi simulado e o retorno ao modo manual restaurou o rascunho. Sem merge, push ou deploy.
+
+## Continuação do fluxo de cotação e tempo dos testes
+
+Uma posição positiva sem cotação na visão por classe oferece “Lançar cotação”. A ação seleciona o ativo no formulário existente e foca o preço quando a posição terminou de carregar; fica indisponível se a leitura está pendente ou falhou. Após o registro, a fotografia da carteira é atualizada. A revisão independente detectou e confirmou a correção da chegada da fotografia antes da lista de posições. No navegador com banco descartável, uma compra fictícia sem cotação deixou a classe incompleta; o atalho abriu o formulário com ativo/foco corretos e a cotação de R$ 10,25 atualizou posição, classe e total para R$ 10,25.
+
+O Vitest passou a usar `vmThreads` com dois workers e isolamento por arquivo. Com 198 testes, a configuração anterior levou 23,62 s; duas execuções com `vmThreads` levaram 15,24 s e 15,03 s. `npm ci` instalou 102 pacotes; `scripts/check.ps1` com Docker/PostgreSQL passou com 258 testes backend e 198 frontend, além de formatação, lint, tipos e builds. Sem merge, push ou deploy.
 
 ## WEB-008 — navegação contextual entre visão geral e ativos
 
