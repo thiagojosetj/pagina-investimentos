@@ -2,6 +2,8 @@ package io.github.thiagojosetj.portfolio.holdings.api;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -15,7 +17,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.AssetView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PositionView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioHoldingsService;
+import io.github.thiagojosetj.portfolio.holdings.domain.ManualQuote;
 import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
 import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
@@ -243,7 +247,7 @@ class PortfolioHoldingsMvcTest {
 
   @Test
   void returnsPositionStringsAndAnExplicitNullAverageForAnEmptyPosition() throws Exception {
-    when(repository.movements(PORTFOLIO, ASSET))
+    when(repository.movementsForOwnedPortfolio(OWNER, PORTFOLIO))
         .thenReturn(
             List.of(
                 new PortfolioHoldingsRepository.Movement(
@@ -266,10 +270,11 @@ class PortfolioHoldingsMvcTest {
                 Optional.of(
                     new PositionView(
                         existing,
-                        PositionAmounts.from(new BigDecimal("5"), new BigDecimal("83.00")))),
+                        PositionAmounts.from(new BigDecimal("5"), new BigDecimal("83.00")),
+                        null)),
                 Optional.of(
                     new PositionView(
-                        empty, PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO)))));
+                        empty, PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO), null))));
     mvc.perform(get(ROOT + "/positions").with(authentication(auth())))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.positions[0].assetId").value(ASSET.toString()))
@@ -280,10 +285,94 @@ class PortfolioHoldingsMvcTest {
         .andExpect(jsonPath("$.positions[0].quantity").value("5"))
         .andExpect(jsonPath("$.positions[0].totalCost").value("83.00"))
         .andExpect(jsonPath("$.positions[0].averagePrice").value("16.60000000"))
+        .andExpect(jsonPath("$.positions[0].latestQuote").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(jsonPath("$.positions[0].marketValue").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(jsonPath("$.positions[1].quantity").value("0"))
         .andExpect(jsonPath("$.positions[1].totalCost").value("0.00"))
         .andExpect(jsonPath("$.positions[1].averagePrice").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(header().string("Cache-Control", "private, no-store"));
+    verify(repository).movementsForOwnedPortfolio(OWNER, PORTFOLIO);
+    verify(repository, never()).movements(any(), any());
+  }
+
+  @Test
+  void manualQuotesRequireCsrf() throws Exception {
+    mvc.perform(
+            post(ROOT + "/assets/" + ASSET + "/quotes")
+                .with(authentication(auth()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"unitPrice\":\"10\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}"))
+        .andExpect(status().isForbidden());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"unitPrice\":10,\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}",
+        "{\"unitPrice\":\"10\",\"quotedAt\":\"2026-11-29T15:00:00\"}",
+        "{\"unitPrice\":\"10\",\"quotedAt\":\"2026-11-30T03:00:00Z\"}",
+        "{\"unitPrice\":\"0\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}",
+        "{\"unitPrice\":\"1000000000.00000001\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}",
+        "{\"unitPrice\":\"0.000000001\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}",
+        "{\"unitPrice\":\"1e2\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}",
+        "{\"unitPrice\":\"10\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\",\"source\":\"EXTERNAL\"}"
+      })
+  void manualQuoteRejectsInvalidInputs(String body) throws Exception {
+    mvc.perform(quote(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+  }
+
+  @Test
+  void manualQuoteHidesForeignAsset() throws Exception {
+    when(repository.lockOwnedAsset(OWNER, PORTFOLIO, ASSET)).thenReturn(false);
+    mvc.perform(quote("{\"unitPrice\":\"10\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("portfolio-not-found"))
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  @Test
+  void returnsCreatedThenEquivalentReplayInUtcAndRejectsConflict() throws Exception {
+    var reference = Instant.parse("2026-11-29T18:00:00Z");
+    var stored =
+        new QuoteView(
+            PURCHASE, ASSET, new ManualQuote(new BigDecimal("10.00000000"), reference), NOW);
+    when(repository.insertQuote(eq(PORTFOLIO), eq(OWNER), eq("cotacao"), any()))
+        .thenReturn(true, false, false);
+    when(repository.findQuote(PORTFOLIO, "cotacao")).thenReturn(Optional.of(stored));
+
+    var first =
+        mvc.perform(quote("{\"unitPrice\":\"10\",\"quotedAt\":\"2026-11-29T15:00:00-03:00\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").value(PURCHASE.toString()))
+            .andExpect(jsonPath("$.assetId").value(ASSET.toString()))
+            .andExpect(jsonPath("$.unitPrice").value("10.00000000"))
+            .andExpect(jsonPath("$.quotedAt").value(reference.toString()))
+            .andExpect(jsonPath("$.receivedAt").value(NOW.toString()))
+            .andExpect(jsonPath("$.source").value("MANUAL"))
+            .andExpect(jsonPath("$.currency").value("BRL"))
+            .andExpect(jsonPath("$.createdBy").doesNotExist())
+            .andExpect(header().string("Cache-Control", "private, no-store"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    mvc.perform(quote("{\"unitPrice\":\"10.00\",\"quotedAt\":\"2026-11-29T18:00Z\"}"))
+        .andExpect(status().isOk())
+        .andExpect(content().json(first));
+    mvc.perform(quote("{\"unitPrice\":\"11\",\"quotedAt\":\"2026-11-29T18:00:00Z\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("idempotency-conflict"));
+  }
+
+  private static MockHttpServletRequestBuilder quote(String body) {
+    return post(ROOT + "/assets/" + ASSET + "/quotes")
+        .with(authentication(auth()))
+        .with(csrf())
+        .header("Idempotency-Key", "cotacao")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(body);
   }
 
   private static PurchaseView storedPurchase() {

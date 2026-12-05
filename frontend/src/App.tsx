@@ -272,8 +272,9 @@ function App() {
                 Este é o primeiro módulo de uma plataforma de carteira em
                 evolução e usa um cenário informado na tela. A aba Carteira
                 permite salvar classes e metas, cadastrar ativos sintéticos e
-                registrar compras manuais no ambiente local habilitado. Vendas e
-                cotações ainda não estão disponíveis.
+                registrar compras, vendas e cotações manuais no ambiente local
+                habilitado. Uma fotografia da carteira salva pode preencher a
+                simulação por classe.
               </p>
               <p className="disclaimer">
                 Simulação educacional, sem recomendação de investimento. Use
@@ -286,6 +287,7 @@ function App() {
           <ContributionSimulator
             key={demoTransfer?.version ?? 0}
             initialPreset={demoTransfer?.preset}
+            active={activeView === 'simulator'}
           />
         </div>
         <div className="app-view" hidden={activeView !== 'wallet'}>

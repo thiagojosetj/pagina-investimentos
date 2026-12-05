@@ -200,7 +200,7 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-013 — Compra manual e posição derivada
 
-- **Status:** implementado e validado localmente na branch de trabalho. Push, CI e publicação do incremento ainda não ocorreram.
+- **Status:** implementado, validado localmente e integrado à `main` remota.
 - **Objetivo:** cadastrar um ativo da carteira, registrar compra manual e mostrar quantidade, custo e preço médio derivados.
 - **Dependências:** INC-012A.
 - **Critérios de aceite:** comandos com propriedade e validação no servidor, compra atômica e idempotente, posição determinística e recuperada após recarregar.
@@ -209,21 +209,21 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-014 — Venda manual e validações
 
-- **Status:** proposto.
+- **Status:** implementado, validado localmente e integrado à `main` remota.
 - **Objetivo:** registrar venda sem permitir posição negativa.
 - **Dependências:** INC-013.
 - **Critérios de aceite:** quantidade disponível verificada no servidor; simplificação de resultado claramente rotulada.
 - **Verificações:** venda total/parcial, ordem temporal e concorrência básica.
 - **Definition of Done:** posição reconstruída corretamente e teste de regressão para overselling.
 
-### INC-015 — Cotação manual e dashboard
+### INC-015 — Cotação manual e valor estimado por posição
 
-- **Status:** proposto.
-- **Objetivo:** informar cotação com timestamp/origem e alimentar valor de mercado das posições, desvios e simulador persistido.
+- **Status:** implementado localmente nesta versão.
+- **Objetivo:** registrar cotação manual em BRL por ativo e mostrar o valor estimado da posição na Carteira.
 - **Dependências:** INC-013 e INC-014.
-- **Critérios de aceite:** fonte `MANUAL`, possível defasagem visível e estados sem cotação tratados.
-- **Verificações:** regras de valuation, API, UI responsiva e isolamento entre usuários.
-- **Definition of Done:** primeiro fluxo estável de cadastro até planejamento do aporte.
+- **Critérios de aceite:** histórico imutável e idempotente, escolha da cotação por referência e recebimento, fonte `MANUAL`, possível defasagem visível e valor indisponível quando falta cotação.
+- **Verificações:** precisão, sessão e CSRF, API, PostgreSQL com concorrência, isolamento entre usuários e fluxo de interface. Os resultados locais estão no [status do projeto](PROJECT_STATUS.md#inc-015--cotação-manual-e-valor-estimado-por-posição).
+- **Definition of Done:** usuário registra e recupera a cotação e a estimativa por posição. Dashboard e integração com o simulador seguem em INC-017 e INC-024.
 
 ## Fase 4 — Acompanhamento da carteira
 
@@ -303,12 +303,19 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-024 — Simulador preenchido pela carteira salva
 
-- **Status:** proposto; comportamento geral solicitado pelo usuário, regra por ativo ainda pendente.
+- **Status:** implementado e validado localmente em 05/12/2026; regra por ativo continua pendente.
 - **Objetivo:** oferecer “usar minha carteira” para carregar posições avaliadas e metas do usuário sem redigitação.
 - **Dependências:** INC-009, INC-015 e autorização do INC-011.
 - **Critérios de aceite:** somente carteiras pertencentes ao usuário podem ser selecionadas; valores, fontes e instante da fotografia ficam visíveis; a simulação não altera a carteira.
 - **Verificações:** carteira vazia, posição sem avaliação, cotação defasada, troca de carteira, acesso cruzado e atualização da fotografia.
 - **Definition of Done:** o simulador reproduz a soma por classe da fotografia selecionada e permite voltar ao preenchimento manual. Distribuição por ativo só entra após metas ou regra por ativo aprovadas.
+
+### INC-025 — Visão por classe na Carteira privada
+
+- **Status:** implementado e validado localmente em 05/12/2026; sem merge, push ou deploy.
+- **Objetivo:** conferir na carteira selecionada as posições, metas, valores e datas que formam cada subtotal usado no simulador.
+- **Critérios de aceite:** a Carteira e o simulador consomem a mesma fotografia autenticada; valores de posição, classe e total vêm do backend; classes vazias valem zero, avaliações incompletas identificam o ativo sem cotação; atualização e troca de carteira descartam a fotografia anterior.
+- **Verificações:** dois ativos de 0,5 unidade com cotação de R$ 0,01 valem R$ 0,01 cada, classe e total de R$ 0,02 nos dois fluxos; classe vazia, cotação ausente, atualização e isolamento.
 
 ## Pós-MVP candidato
 

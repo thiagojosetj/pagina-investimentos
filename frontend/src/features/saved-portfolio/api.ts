@@ -2,7 +2,10 @@ import type {
   CreateAssetRequest,
   PortfolioAsset,
   PortfolioPosition,
+  PortfolioSimulationSnapshot,
   PurchaseRequest,
+  QuoteRequest,
+  RecordedQuote,
   RecordedPurchase,
   SavedPortfolio,
   SaveTargetsRequest,
@@ -57,7 +60,14 @@ const purchaseValidationMessages = new Map([
     'availableQuantity',
     'A venda ultrapassa a quantidade disponível no histórico do ativo.',
   ],
-  ['unitPrice', 'Informe um preço unitário positivo com até 8 casas decimais.'],
+  [
+    'unitPrice',
+    'Informe um preço unitário positivo de até R$ 1 bilhão, com até 8 casas decimais.',
+  ],
+  [
+    'quotedAt',
+    'Informe uma data e hora com fuso horário, sem usar data futura.',
+  ],
   [
     'fee',
     'Informe uma taxa entre zero e R$ 1 milhão, com até 2 casas decimais.',
@@ -119,7 +129,9 @@ async function request(
           if (problem.code === 'idempotency-conflict')
             throw new WalletApiError(
               409,
-              'Esta tentativa já foi usada para outra movimentação. Confira as posições antes de alterar os dados e enviar de novo.',
+              path.endsWith('/quotes')
+                ? 'Esta tentativa já foi usada para outra cotação. Confira as posições antes de enviar de novo.'
+                : 'Esta tentativa já foi usada para outra movimentação. Confira as posições antes de alterar os dados e enviar de novo.',
               problem.code,
             )
         }
@@ -221,6 +233,27 @@ function isDecimal(value: unknown, maxScale: number): boolean {
   return match !== null && (match[1]?.length ?? 0) <= maxScale
 }
 
+function isUtcTimestamp(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  )
+}
+
+function isQuote(value: unknown, assetId: string): value is RecordedQuote {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    value.assetId === assetId &&
+    isDecimal(value.unitPrice, 8) &&
+    isUtcTimestamp(value.quotedAt) &&
+    isUtcTimestamp(value.receivedAt) &&
+    value.source === 'MANUAL' &&
+    value.currency === 'BRL'
+  )
+}
+
 function isPosition(value: unknown): value is PortfolioPosition {
   return (
     isObject(value) &&
@@ -228,7 +261,12 @@ function isPosition(value: unknown): value is PortfolioPosition {
     isAssetDetails(value) &&
     isDecimal(value.quantity, 10) &&
     isDecimal(value.totalCost, 2) &&
-    (value.averagePrice === null || isDecimal(value.averagePrice, 8))
+    (value.averagePrice === null || isDecimal(value.averagePrice, 8)) &&
+    (value.latestQuote === null
+      ? value.marketValue === null
+      : isQuote(value.latestQuote, value.assetId) &&
+        typeof value.marketValue === 'string' &&
+        /^\d+\.\d{2}$/.test(value.marketValue))
   )
 }
 
@@ -287,6 +325,24 @@ export async function readPositions(
   )
     return invalidResponse()
   return value.positions
+}
+
+export async function recordQuote(
+  portfolioId: string,
+  assetId: string,
+  body: QuoteRequest,
+  key: string,
+  signal: AbortSignal,
+): Promise<RecordedQuote> {
+  const value = await mutate(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/assets/${encodeURIComponent(assetId)}/quotes`,
+    'POST',
+    signal,
+    body,
+    { 'Idempotency-Key': key },
+  )
+  if (!isQuote(value, assetId)) return invalidResponse()
+  return value
 }
 
 export async function recordPurchase(
@@ -359,6 +415,54 @@ export async function readPortfolios(
     return invalidResponse()
   }
   return value.portfolios
+}
+
+export async function readSimulationSnapshot(
+  portfolioId: string,
+  signal: AbortSignal,
+): Promise<PortfolioSimulationSnapshot> {
+  const value = await request(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/simulation-snapshot`,
+    { signal },
+  )
+  if (
+    !isObject(value) ||
+    value.portfolioId !== portfolioId ||
+    typeof value.portfolioName !== 'string' ||
+    !Number.isSafeInteger(value.portfolioVersion) ||
+    value.currency !== 'BRL' ||
+    !isUtcTimestamp(value.capturedAt) ||
+    (value.totalAmount !== null && !isDecimal(value.totalAmount, 2)) ||
+    !Array.isArray(value.classes) ||
+    value.classes.length > 20 ||
+    !value.classes.every(
+      (item: unknown) =>
+        isObject(item) &&
+        typeof item.classId === 'string' &&
+        typeof item.name === 'string' &&
+        Number.isInteger(item.displayOrder) &&
+        isDecimal(item.targetPercentage, 4) &&
+        (item.currentAmount === null || isDecimal(item.currentAmount, 2)) &&
+        typeof item.complete === 'boolean' &&
+        Array.isArray(item.positions) &&
+        item.positions.every(
+          (position: unknown) =>
+            isObject(position) &&
+            typeof position.assetId === 'string' &&
+            typeof position.name === 'string' &&
+            (position.code === null || typeof position.code === 'string') &&
+            isDecimal(position.quantity, 10) &&
+            (position.marketValue === null ||
+              isDecimal(position.marketValue, 2)) &&
+            typeof position.missingQuote === 'boolean' &&
+            (position.quotedAt === null || isUtcTimestamp(position.quotedAt)) &&
+            (position.source === null || position.source === 'MANUAL'),
+        ),
+    )
+  ) {
+    return invalidResponse()
+  }
+  return value as unknown as PortfolioSimulationSnapshot
 }
 
 export async function startLocalSession(signal: AbortSignal): Promise<void> {

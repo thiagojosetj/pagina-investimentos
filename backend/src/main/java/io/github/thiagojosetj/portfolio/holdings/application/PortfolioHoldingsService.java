@@ -4,7 +4,10 @@ import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.Asset
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PositionView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseResult;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteResult;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
 import io.github.thiagojosetj.portfolio.holdings.domain.HoldingsValidationException;
+import io.github.thiagojosetj.portfolio.holdings.domain.ManualQuote;
 import io.github.thiagojosetj.portfolio.holdings.domain.MovementPosition;
 import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
@@ -19,6 +22,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -152,19 +156,50 @@ public class PortfolioHoldingsService {
     return position;
   }
 
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public QuoteResult recordQuote(
+      UUID owner, UUID portfolio, UUID asset, String key, String price, String quotedAt) {
+    Instant receivedAt = clock.instant();
+    if (!repository.lockOwnedAsset(owner, portfolio, asset)) {
+      throw new PortfolioNotFoundException();
+    }
+    String idempotencyKey = normalize("Idempotency-Key", key, 64, false);
+    var facts = ManualQuote.from(price, quotedAt, receivedAt);
+    var candidate = new QuoteView(UUID.randomUUID(), asset, facts, receivedAt);
+    boolean created = repository.insertQuote(portfolio, owner, idempotencyKey, candidate);
+    // A separate statement at READ COMMITTED sees the committed winner after a key conflict.
+    var persisted = repository.findQuote(portfolio, idempotencyKey).orElseThrow();
+    if (!created
+        && (!persisted.assetId().equals(asset)
+            || !persisted.facts().quotedAt().equals(facts.quotedAt())
+            || persisted.facts().unitPrice().compareTo(facts.unitPrice()) != 0)) {
+      throw new IdempotencyConflictException();
+    }
+    return new QuoteResult(created, persisted);
+  }
+
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<PositionView> findPositions(UUID owner, UUID portfolio) {
     var rows = repository.findOwnedPositionRows(owner, portfolio);
     if (rows.isEmpty()) {
       throw new PortfolioNotFoundException();
     }
+    // A missing asset in the left join means the owned portfolio has no assets.
+    if (rows.getFirst().isEmpty()) {
+      return List.of();
+    }
+    var histories =
+        repository.movementsForOwnedPortfolio(owner, portfolio).stream()
+            .collect(Collectors.groupingBy(Movement::assetId));
     return rows.stream()
         .flatMap(Optional::stream)
         .map(
             row -> {
-              var position = rebuild(repository.movements(portfolio, row.asset().id()));
+              var position = rebuild(histories.getOrDefault(row.asset().id(), List.of()));
               return new PositionView(
-                  row.asset(), PositionAmounts.from(position.quantity(), position.cost()));
+                  row.asset(),
+                  PositionAmounts.from(position.quantity(), position.cost()),
+                  row.latestQuote());
             })
         .toList();
   }

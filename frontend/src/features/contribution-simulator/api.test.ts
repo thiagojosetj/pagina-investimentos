@@ -87,4 +87,28 @@ describe('simulation request lifecycle', () => {
     })
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('shows the public rate-limit detail instead of a generic failure', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            title: 'Muitas simulações',
+            detail: 'Limite de simulações atingido. Aguarde e tente novamente.',
+          }),
+          {
+            status: 429,
+            headers: {
+              'Content-Type': 'application/problem+json',
+              'Retry-After': '60',
+            },
+          },
+        ),
+      ),
+    )
+    await expect(simulateContribution(request)).rejects.toThrow(
+      'Limite de simulações atingido. Aguarde e tente novamente.',
+    )
+  })
 })

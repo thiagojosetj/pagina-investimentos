@@ -2,10 +2,18 @@ package io.github.thiagojosetj.portfolio.holdings.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import io.github.thiagojosetj.portfolio.TestcontainersConfiguration;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseResult;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
+import io.github.thiagojosetj.portfolio.holdings.domain.ManualQuote;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository.Movement;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioNotFoundException;
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +37,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -45,6 +54,58 @@ class PortfolioHoldingsServiceIntegrationTest {
   @Autowired PortfolioHoldingsService service;
   @Autowired JdbcTemplate jdbc;
   @Autowired PlatformTransactionManager transactionManager;
+  @MockitoSpyBean PortfolioHoldingsRepository repository;
+
+  @Test
+  void ownedPortfolioWithoutAssetsSkipsMovementQuery() {
+    var f = fixture();
+    var emptyPortfolio = UUID.randomUUID();
+    jdbc.update(
+        "INSERT INTO portfolio (id, owner_user_id, name) VALUES (?, ?, 'Carteira vazia')",
+        emptyPortfolio,
+        f.owner());
+
+    assertThat(service.findPositions(f.owner(), emptyPortfolio)).isEmpty();
+    verify(repository, never()).movementsForOwnedPortfolio(any(), any());
+  }
+
+  @Test
+  void movementQueryOnlyReturnsHistoryForPortfolioOwner() {
+    var f = fixture();
+    var other = fixture();
+    buy(f, "compra-do-titular", "2", "7", "0");
+    buy(other, "compra-alheia", "9", "99", "0");
+
+    assertThat(repository.movementsForOwnedPortfolio(f.owner(), f.portfolio()))
+        .extracting(Movement::assetId)
+        .containsExactly(f.asset());
+    assertThat(repository.movementsForOwnedPortfolio(other.owner(), f.portfolio())).isEmpty();
+  }
+
+  @Test
+  void batchReadsOrderedHistoriesWithoutMixingAssetsOrOwners() {
+    var f = fixture();
+    var other = fixture();
+    var second =
+        service.createAsset(f.owner(), f.portfolio(), f.allocationClass(), "A segundo", null);
+    service.createAsset(f.owner(), f.portfolio(), f.allocationClass(), "B vazio", null);
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "primeira", "2026-11-27", "5", "10", "0");
+    service.recordSale(f.owner(), f.portfolio(), f.asset(), "venda", "2026-11-29", "2", "20", "0");
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "retroativa", "2026-11-28", "5", "20", "0");
+    service.recordPurchase(f.owner(), f.portfolio(), second.id(), "segundo", TODAY, "2", "7", "0");
+    buy(other, "outra-carteira", "9", "99", "0");
+    var positions = service.findPositions(f.owner(), f.portfolio());
+    assertThat(positions).hasSize(3);
+    assertThat(positions.get(0).amounts().quantity()).isEqualByComparingTo("2");
+    assertThat(positions.get(0).amounts().totalCost()).isEqualByComparingTo("14.00");
+    assertThat(positions.get(1).amounts().quantity()).isEqualByComparingTo("0");
+    assertThat(positions.get(2).amounts().quantity()).isEqualByComparingTo("8");
+    assertThat(positions.get(2).amounts().totalCost()).isEqualByComparingTo("120.00");
+    assertThatThrownBy(() -> service.findPositions(other.owner(), f.portfolio()))
+        .isInstanceOf(PortfolioNotFoundException.class);
+  }
 
   @Test
   void databaseRejectsSaleExceedingCombinedLimit() {
@@ -400,7 +461,7 @@ class PortfolioHoldingsServiceIntegrationTest {
                                   return buy(
                                       fixture, "concorrente", divergent ? "3" : "2", "10", "1");
                                 }));
-                awaitPurchaseLock(losingPid.orTimeout(10, TimeUnit.SECONDS).join(), second);
+                awaitWriteLock(losingPid.orTimeout(10, TimeUnit.SECONDS).join(), second);
                 assertThat(second.isDone()).isFalse();
                 return new PurchaseRace(first, second);
               });
@@ -419,7 +480,242 @@ class PortfolioHoldingsServiceIntegrationTest {
     }
   }
 
-  private void awaitPurchaseLock(int losingPid, Future<PurchaseResult> second) {
+  @Test
+  void estimatesOnlyQuotedPositionsFromTheDerivedQuantity() {
+    var f = fixture();
+    var unquoted = service.findPositions(f.owner(), f.portfolio()).getFirst();
+    assertThat(unquoted.latestQuote()).isNull();
+    assertThat(unquoted.marketValue()).isNull();
+
+    var quote =
+        service.recordQuote(
+            f.owner(),
+            f.portfolio(),
+            f.asset(),
+            "cotacao",
+            "10.12345678",
+            "2026-11-29T15:01:00-03:00");
+    var empty = service.findPositions(f.owner(), f.portfolio()).getFirst();
+    assertThat(empty.latestQuote()).isEqualTo(quote.quote());
+    assertThat(empty.marketValue()).isEqualByComparingTo("0.00");
+
+    buy(f, "compra", "5", "4", "0");
+    service.recordSale(f.owner(), f.portfolio(), f.asset(), "venda", TODAY, "1.5", "4", "0");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().marketValue())
+        .isEqualByComparingTo("35.43");
+  }
+
+  @Test
+  void usesReferenceThenReceptionThenStableOrderAndPreservesEquivalentReplay() {
+    var f = fixture();
+    var recent =
+        service.recordQuote(
+            f.owner(), f.portfolio(), f.asset(), "recente", "30", "2026-11-29T18:00:00.000000002Z");
+    service.recordQuote(
+        f.owner(), f.portfolio(), f.asset(), "antiga", "15", "2026-11-29T18:00:00.000000001Z");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().latestQuote())
+        .isEqualTo(recent.quote());
+
+    var tied =
+        service.recordQuote(
+            f.owner(),
+            f.portfolio(),
+            f.asset(),
+            "empate",
+            "20",
+            "2026-11-29T15:00:00.000000002-03:00");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().latestQuote())
+        .isEqualTo(tied.quote());
+    var replay =
+        service.recordQuote(
+            f.owner(),
+            f.portfolio(),
+            f.asset(),
+            "recente",
+            "30.0000",
+            "2026-11-29T15:00:00.000000002-03:00");
+    assertThat(replay.created()).isFalse();
+    assertThat(replay.quote()).isEqualTo(recent.quote());
+    assertThatThrownBy(
+            () ->
+                service.recordQuote(
+                    f.owner(),
+                    f.portfolio(),
+                    f.asset(),
+                    "recente",
+                    "30.1",
+                    "2026-11-29T18:00:00.000000002Z"))
+        .isInstanceOf(IdempotencyConflictException.class);
+  }
+
+  @Test
+  void rejectsCrossPortfolioAndCrossOwnerQuoteWrites() {
+    var f = fixture();
+    var foreign = fixture();
+    assertThatThrownBy(
+            () ->
+                service.recordQuote(
+                    f.owner(),
+                    f.portfolio(),
+                    foreign.asset(),
+                    "isolada",
+                    "1",
+                    "2026-11-29T15:00:00-03:00"))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(
+            () ->
+                service.recordQuote(
+                    f.owner(),
+                    foreign.portfolio(),
+                    foreign.asset(),
+                    "isolada",
+                    "1",
+                    "2026-11-29T15:00:00-03:00"))
+        .isInstanceOf(PortfolioNotFoundException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void concurrentQuoteWritesWithOneKeyPersistOneQuote(boolean divergent) throws Exception {
+    var f = fixture();
+    var secondAsset =
+        divergent
+            ? service
+                .createAsset(f.owner(), f.portfolio(), f.allocationClass(), "Outro ativo", null)
+                .id()
+            : f.asset();
+    var transaction = new TransactionTemplate(transactionManager);
+    var losingPid = new CompletableFuture<Integer>();
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var replay =
+          transaction.execute(
+              status -> {
+                var first =
+                    service.recordQuote(
+                        f.owner(),
+                        f.portfolio(),
+                        f.asset(),
+                        "corrida",
+                        "2",
+                        "2026-11-29T15:00:00-03:00");
+                assertThat(first.created()).isTrue();
+                var second =
+                    executor.submit(
+                        () ->
+                            transaction.execute(
+                                loserStatus -> {
+                                  losingPid.complete(
+                                      jdbc.queryForObject(
+                                          "SELECT pg_backend_pid()", Integer.class));
+                                  return service.recordQuote(
+                                      f.owner(),
+                                      f.portfolio(),
+                                      secondAsset,
+                                      "corrida",
+                                      "2.00",
+                                      "2026-11-29T18:00:00Z");
+                                }));
+                awaitWriteLock(losingPid.orTimeout(10, TimeUnit.SECONDS).join(), second);
+                return second;
+              });
+      if (divergent) {
+        assertThatThrownBy(() -> replay.get(10, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(IdempotencyConflictException.class);
+      } else {
+        assertThat(replay.get(10, TimeUnit.SECONDS).created()).isFalse();
+      }
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT count(*) FROM portfolio_quote WHERE portfolio_id = ?",
+                  Integer.class,
+                  f.portfolio()))
+          .isEqualTo(1);
+    }
+  }
+
+  @Test
+  void roundsHalfCentUpAndSupportsValuesBeyondTheQuoteLimit() {
+    var f = fixture();
+    buy(f, "compra", "1000000000", "0.00000001", "0");
+    buy(f, "outra-compra", "1", "1", "0");
+    service.recordQuote(
+        f.owner(), f.portfolio(), f.asset(), "limite", "1000000000", "2026-11-29T15:00:00-03:00");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().marketValue())
+        .isEqualByComparingTo("1000000001000000000.00");
+
+    var second = fixture();
+    buy(second, "compra", "0.5", "1", "0");
+    service.recordQuote(
+        second.owner(),
+        second.portfolio(),
+        second.asset(),
+        "meio-centavo",
+        "0.01",
+        "2026-11-29T15:00:00-03:00");
+    assertThat(service.findPositions(second.owner(), second.portfolio()).getFirst().marketValue())
+        .isEqualByComparingTo("0.01");
+  }
+
+  @Test
+  void usesReceiptBeforeStableOrderEvenWhenReceiptsDifferByOneNanosecond() {
+    var f = fixture();
+    var reference = Instant.parse("2026-11-29T18:00:00Z");
+    var newerReceipt =
+        new QuoteView(
+            UUID.randomUUID(),
+            f.asset(),
+            new ManualQuote(new BigDecimal("20"), reference),
+            NOW.plusNanos(2));
+    var olderReceipt =
+        new QuoteView(
+            UUID.randomUUID(),
+            f.asset(),
+            new ManualQuote(new BigDecimal("15"), reference),
+            NOW.plusNanos(1));
+    repository.insertQuote(f.portfolio(), f.owner(), "recebimento-recente", newerReceipt);
+    repository.insertQuote(f.portfolio(), f.owner(), "recebimento-antigo", olderReceipt);
+
+    var latest = service.findPositions(f.owner(), f.portfolio()).getFirst().latestQuote();
+    assertThat(latest.id()).isEqualTo(newerReceipt.id());
+    assertThat(latest.receivedAt()).isEqualTo(NOW.plusNanos(2));
+  }
+
+  @Test
+  void roundTripsTheEarliestFourDigitUtcReference() {
+    var f = fixture();
+    var quote =
+        service.recordQuote(
+            f.owner(),
+            f.portfolio(),
+            f.asset(),
+            "limite-temporal",
+            "2",
+            "0000-01-01T01:00:00+01:00");
+    assertThat(quote.quote().facts().quotedAt()).isEqualTo(Instant.parse("0000-01-01T00:00:00Z"));
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().latestQuote())
+        .isEqualTo(quote.quote());
+  }
+
+  @Test
+  void quoteFactsCannotBeUpdatedOrDeleted() {
+    var f = fixture();
+    var recorded =
+        service.recordQuote(
+            f.owner(), f.portfolio(), f.asset(), "fato", "2", "2026-11-29T15:00:00-03:00");
+    for (String statement :
+        java.util.List.of(
+            "UPDATE portfolio_quote SET unit_price = 3 WHERE id = ?",
+            "DELETE FROM portfolio_quote WHERE id = ?")) {
+      assertThatThrownBy(() -> jdbc.update(statement, recorded.quote().id()))
+          .isInstanceOf(DataIntegrityViolationException.class)
+          .hasRootCauseInstanceOf(SQLException.class);
+    }
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().latestQuote())
+        .isEqualTo(recorded.quote());
+  }
+
+  private void awaitWriteLock(int losingPid, Future<?> second) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     while (!second.isDone() && System.nanoTime() < deadline) {
       if (Boolean.TRUE.equals(
@@ -429,7 +725,7 @@ class PortfolioHoldingsServiceIntegrationTest {
       }
       LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
     }
-    throw new AssertionError("A segunda compra não aguardou a transação da primeira compra.");
+    throw new AssertionError("A segunda gravação não aguardou a transação da primeira.");
   }
 
   private record PurchaseRace(PurchaseResult first, Future<PurchaseResult> second) {}

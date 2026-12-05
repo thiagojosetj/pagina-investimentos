@@ -135,10 +135,10 @@ describe('App', () => {
       screen.getByText(/primeiro módulo de uma plataforma de carteira/i),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(
-        /cadastrar ativos sintéticos e registrar compras manuais/i,
-      ),
-    ).toHaveTextContent('Vendas e cotações ainda não estão disponíveis.')
+      screen.getByText(/registrar compras, vendas e cotações manuais/i),
+    ).toHaveTextContent(
+      'Uma fotografia da carteira salva pode preencher a simulação por classe.',
+    )
     expect(screen.getByText(/use apenas valores fictícios/i)).toHaveTextContent(
       'as entradas são enviadas à API para o cálculo',
     )

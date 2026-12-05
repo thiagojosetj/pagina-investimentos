@@ -22,6 +22,33 @@ export interface SavedPortfolio {
   targets: PortfolioTarget[]
 }
 
+export interface PortfolioSimulationSnapshot {
+  portfolioId: string
+  portfolioName: string
+  portfolioVersion: number
+  currency: 'BRL'
+  capturedAt: string
+  totalAmount: string | null
+  classes: Array<{
+    classId: string
+    name: string
+    displayOrder: number
+    targetPercentage: string
+    currentAmount: string | null
+    complete: boolean
+    positions: Array<{
+      assetId: string
+      name: string
+      code: string | null
+      quantity: string
+      marketValue: string | null
+      missingQuote: boolean
+      quotedAt: string | null
+      source: 'MANUAL' | null
+    }>
+  }>
+}
+
 export interface TargetDraft {
   key: string
   id: string | null
@@ -66,16 +93,36 @@ export interface RecordedPurchase extends PurchaseRequest {
   createdAt: string
 }
 
+export interface QuoteRequest {
+  unitPrice: string
+  quotedAt: string
+}
+
+export interface RecordedQuote extends QuoteRequest {
+  id: string
+  assetId: string
+  receivedAt: string
+  source: 'MANUAL'
+  currency: 'BRL'
+}
+
 export interface PortfolioPosition extends HoldingAsset {
   assetId: string
   quantity: string
   totalCost: string
   averagePrice: string | null
+  latestQuote: RecordedQuote | null
+  marketValue: string | null
 }
 
 export interface HoldingsDraft {
   asset: Omit<CreateAssetRequest, 'code'> & {
     code: string
+    outcomeUncertain: boolean
+  }
+  quote: QuoteRequest & {
+    assetId: string
+    key: string | null
     outcomeUncertain: boolean
   }
   purchase: PurchaseRequest & {
@@ -88,6 +135,13 @@ export interface HoldingsDraft {
 
 export const emptyHoldingsDraft: HoldingsDraft = {
   asset: { name: '', code: '', allocationClassId: '', outcomeUncertain: false },
+  quote: {
+    assetId: '',
+    unitPrice: '',
+    quotedAt: '',
+    key: null,
+    outcomeUncertain: false,
+  },
   purchase: {
     assetId: '',
     tradeDate: '',

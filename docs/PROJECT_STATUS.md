@@ -1,6 +1,24 @@
 # Status do projeto
 
+**Última verificação integral local (05/12/2026):** 266 testes backend com Docker/PostgreSQL 18.6 e 199 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+
+## Limite da simulação pública
+
+O POST de cálculo aceita até 60 requisições por cliente em uma janela móvel de um minuto. Responde HTTP 429 com `Retry-After` e mensagem legível quando o limite é atingido. O identificador padrão é o endereço da conexão; o uso de `CF-Connecting-IP` depende de configuração explícita em um ingresso público confiável. O estado é local à instância e reinicia com o serviço. A configuração operacional necessária antes de publicar está em [render-deployment.md](render-deployment.md).
+
+## INC-015 — Cotação manual e valor estimado por posição
+
+A Carteira registra cotações imutáveis em BRL. A API seleciona a referência mais recente e usa o instante de recebimento e a sequência do registro para desempatar. A posição mostra a estimativa calculada pelo backend, a fonte manual e a data de referência em UTC. As regras estão na [especificação](PROJECT_SPEC.md#cotação-manual-e-valor-estimado).
+
+Os testes focados passaram em 64 casos de domínio, API e integração com PostgreSQL 18.6, incluindo Flyway V5. A verificação frontend passou em 181 testes e conferiu formatação, lint, tipos e build. O formulário permite reenvio com a mesma chave e os mesmos dados enquanto a página permanece aberta. Recarregar recupera a última cotação aplicável, mas encerra esse rascunho.
+
+A implementação está disponível para verificação local. O dashboard consolidado e o preenchimento do simulador seguem no roadmap.
+
+**Atualizado em** 3 de dezembro de 2026.
+
 ## INC-014 — venda manual e movimentações
+
+A leitura das posições de uma carteira própria foi otimizada localmente. A API executa uma consulta para carteiras sem ativos e duas para carteiras com ativos, carregando os históricos em lote. O cálculo e a ordenação das movimentações continuam no backend; a leitura usa o mesmo snapshot transacional. A alteração ainda não foi publicada.
 
 A implementação reúne compras e vendas em `portfolio_movement`, preserva compras existentes na migration V4 e deriva a posição pelo custo médio proporcional. A venda é imutável, idempotente e verifica saldo em toda a sequência de movimentações. O resultado mostrado é simplificado e não inclui impostos. O fluxo persistente funciona no ambiente local habilitado; a demonstração pública não salva carteiras.
 
@@ -222,6 +240,24 @@ O painel inline mostra fonte/data, valor e participação predefinidos, sem infe
 Depois do ajuste de foco ao limpar filtros, `npm run check` passou novamente com os mesmos 60 testes e build. Um smoke adicional confirmou Enter para abrir, foco/restauração/limpeza, movimento reduzido e simulação real HTTP 200 pelo Vite, com resultado preservado ao passar pela aba Ativos.
 
 Uma falha intermediária de importação/typecheck foi corrigida renomeando o helper para `assetCatalog.ts`, sem colisão de caixa com `AssetExplorer.tsx` no Windows. O Vite deste projeto foi reiniciado após resolver uma referência antiga em cache; API e demais processos foram preservados. Nenhum backend, schema, dependência, autenticação, provedor ou configuração de deploy mudou. PostgreSQL continua pendente para o INC-008B; este incremento ainda não teve push, CI ou deploy.
+
+## INC-024 — fotografia privada para o simulador
+
+Implementado localmente em 05/12/2026: a carteira salva oferece uma fotografia por classe em um GET autenticado e aditivo. A leitura de metas, posições e cotações compartilha uma transação `REPEATABLE READ`; o valor de classe soma os valores BRL de cada posição já arredondados no backend. Classe sem posição vale zero. Uma posição positiva sem cotação torna a classe incompleta e bloqueia o envio ao simulador, com identificação do ativo. Fonte, data de referência, instante da fotografia e aviso de possível defasagem aparecem na tela. O usuário pode trocar de carteira, atualizar a fotografia e recuperar o rascunho manual. O cálculo continua no POST existente e não grava a simulação.
+
+`npm ci` instalou 102 pacotes. `scripts/check.ps1` passou com Docker/PostgreSQL, 257 testes backend, 192 testes frontend em 12 arquivos, formatação, lint, tipos e builds. A revisão independente encontrou e confirmou a correção de vazamento visual na troca de carteira e perda de sessão, além da preservação da fotografia após falha comum do cálculo. No navegador local com banco descartável e dados fictícios, compra de 3,5 unidades e cotação de R$ 10,12345678 produziram R$ 35,43 na posição e no patrimônio atual da simulação; cotação ausente bloqueou o envio; atualização e retorno ao manual funcionaram. Sem merge, push ou deploy. Classes históricas com nome acima de 60 caracteres e totais acima do limite do POST exigem correção explícita, sem truncamento automático.
+
+## INC-025 — visão por classe na Carteira privada
+
+Implementada e validada localmente em 05/12/2026. A carteira selecionada exibe metas, subtotal, posições, valor individual, fonte/data e possível defasagem da mesma fotografia autenticada consumida pelo simulador. O backend acrescenta o total da carteira ao GET: soma os subtotais completos já arredondados ou devolve `null` quando houver classe incompleta. A tela identifica o ativo sem cotação, permite atualizar a fotografia e descarta a anterior durante a atualização, na troca de carteira e no logout. O teste de integração passa uma fotografia fictícia com duas posições de 0,5 unidade cotadas a R$ 0,01 ao motor real de aportes: cada posição vale R$ 0,01 e classe, total da carteira e patrimônio atual do simulador valem R$ 0,02.
+
+`npm ci` instalou 102 pacotes. `scripts/check.ps1` com Docker/PostgreSQL 18.6 passou com 258 testes backend e 196 frontend em 12 arquivos, além de formatação, lint, tipos e builds. A revisão independente não encontrou falha reproduzível. No navegador local com banco descartável, uma compra fictícia de 3,5 unidades sem cotação exibiu avaliação incompleta e o nome do ativo; após cotação de R$ 10,12345678, posição, classe, total da carteira e patrimônio inicial no simulador exibiram R$ 35,43. O aporte foi simulado e o retorno ao modo manual restaurou o rascunho. Sem merge, push ou deploy.
+
+## Continuação do fluxo de cotação e tempo dos testes
+
+Uma posição positiva sem cotação na visão por classe oferece “Lançar cotação”. A ação seleciona o ativo no formulário existente e foca o preço quando a posição terminou de carregar; fica indisponível se a leitura está pendente ou falhou. Após o registro, a fotografia da carteira é atualizada. A revisão independente detectou e confirmou a correção da chegada da fotografia antes da lista de posições. No navegador com banco descartável, uma compra fictícia sem cotação deixou a classe incompleta; o atalho abriu o formulário com ativo/foco corretos e a cotação de R$ 10,25 atualizou posição, classe e total para R$ 10,25.
+
+O Vitest passou a usar `vmThreads` com dois workers e isolamento por arquivo. Com 198 testes, a configuração anterior levou 23,62 s; duas execuções com `vmThreads` levaram 15,24 s e 15,03 s. `npm ci` instalou 102 pacotes; `scripts/check.ps1` com Docker/PostgreSQL passou com 258 testes backend e 198 frontend, além de formatação, lint, tipos e builds. Sem merge, push ou deploy.
 
 ## WEB-008 — navegação contextual entre visão geral e ativos
 

@@ -12,7 +12,7 @@ public record PurchaseAmounts(
 
   public static PurchaseAmounts from(String quantity, String unitPrice, String fee) {
     BigDecimal units = validate("quantity", quantity, 10, PURCHASE_LIMIT, true);
-    BigDecimal price = validate("unitPrice", unitPrice, 8, PURCHASE_LIMIT, true);
+    BigDecimal price = validateUnitPrice(unitPrice);
     BigDecimal fees = validate("fee", fee, 2, FEE_LIMIT, false);
     BigDecimal gross = units.multiply(price).setScale(2, RoundingMode.HALF_UP).add(fees);
     if (gross.compareTo(PURCHASE_LIMIT) > 0) {
@@ -27,6 +27,10 @@ public record PurchaseAmounts(
         && unitPrice.compareTo(other.unitPrice) == 0
         && fee.compareTo(other.fee) == 0
         && grossCost.compareTo(other.grossCost) == 0;
+  }
+
+  static BigDecimal validateUnitPrice(String unitPrice) {
+    return validate("unitPrice", unitPrice, 8, PURCHASE_LIMIT, true);
   }
 
   private static BigDecimal validate(

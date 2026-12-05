@@ -8,7 +8,9 @@ import {
 import {
   createAsset,
   readPositions,
+  readSimulationSnapshot,
   recordPurchase,
+  recordQuote,
   recordSale,
   WalletApiError,
 } from './api'
@@ -16,6 +18,7 @@ import { emptyHoldingsDraft, purchaseRequest } from './contracts'
 import type {
   HoldingsDraft,
   PortfolioPosition,
+  PortfolioSimulationSnapshot,
   PortfolioTarget,
 } from './contracts'
 
@@ -42,6 +45,15 @@ interface Positions {
   error?: WalletApiError
 }
 
+interface ClassSnapshotState {
+  portfolioId: string
+  value: PortfolioSimulationSnapshot | null
+  loading: boolean
+  error?: WalletApiError
+}
+
+type Mutation = 'asset' | 'purchase' | 'quote'
+
 type Feedback = { error: string } | { notice: string } | null
 
 function asWalletError(failure: unknown) {
@@ -55,6 +67,11 @@ function asWalletError(failure: unknown) {
 
 function decimalLabel(value: string) {
   return value.replace('.', ',')
+}
+
+function quoteTimeLabel(quotedAt: string) {
+  const [date, time] = quotedAt.split('T')
+  return `${date!.split('-').reverse().join('/')} ${time!.slice(0, -1)} UTC`
 }
 
 function assetLabel(asset: PortfolioPosition) {
@@ -86,12 +103,18 @@ export function PortfolioHoldings({
   verifyPortfolioAccess,
 }: Props) {
   const [loaded, setLoaded] = useState<Positions | null>(null)
-  const [pendingMutation, setPendingMutation] = useState<
-    'asset' | 'purchase' | null
-  >(null)
+  const [classSnapshot, setClassSnapshot] = useState<ClassSnapshotState | null>(
+    null,
+  )
+  const [pendingMutation, setPendingMutation] = useState<Mutation | null>(null)
+  const [quoteFormOpen, setQuoteFormOpen] = useState(draft.quote.key !== null)
+  const [quoteFeedback, setQuoteFeedback] = useState<Feedback>(null)
   const [assetFeedback, setAssetFeedback] = useState<Feedback>(null)
   const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
   const reading = useRef<AbortController | null>(null)
+  const readingClasses = useRef<AbortController | null>(null)
+  const quotePriceInput = useRef<HTMLInputElement>(null)
+  const focusQuotePrice = useRef(false)
   const mutation = useRef<AbortController | null>(null)
   const latestClassSnapshotVersion = useRef(portfolioVersion)
 
@@ -102,6 +125,8 @@ export function PortfolioHoldings({
   const current = loaded?.portfolioId === portfolioId ? loaded : null
   const positions = current?.items ?? []
   const loading = current?.loading ?? true
+  const currentClassSnapshot =
+    classSnapshot?.portfolioId === portfolioId ? classSnapshot : null
   const classNames = new Map(targets.map(({ id, name }) => [id, name]))
   const labelCounts = new Map<string, number>()
   const positionDetails = positions.map((position) => {
@@ -176,16 +201,55 @@ export function PortfolioHoldings({
       loading: true,
     }))
     loadPositions()
+    loadClassSnapshot()
+  }
+
+  function loadClassSnapshot() {
+    readingClasses.current?.abort()
+    const controller = new AbortController()
+    readingClasses.current = controller
+    setClassSnapshot({ portfolioId, value: null, loading: true })
+    void readSimulationSnapshot(portfolioId, controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) {
+          setClassSnapshot({ portfolioId, value, loading: false })
+        }
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return
+        const error = asWalletError(failure)
+        if (error.status === 401) {
+          onSessionExpired(error)
+          return
+        }
+        if (error.status === 404) {
+          onPortfolioUnavailable(portfolioId, error)
+          return
+        }
+        setClassSnapshot({ portfolioId, value: null, loading: false, error })
+      },
+    )
   }
 
   const loadSelectedPortfolio = useEffectEvent(loadPositions)
+  const loadSelectedClassSnapshot = useEffectEvent(loadClassSnapshot)
+  useLayoutEffect(() => {
+    if (quoteFormOpen && focusQuotePrice.current) {
+      quotePriceInput.current?.focus()
+      focusQuotePrice.current = false
+    }
+  }, [quoteFormOpen, draft.quote.assetId])
   useEffect(() => {
     loadSelectedPortfolio()
   }, [portfolioId])
+  useEffect(() => {
+    loadSelectedClassSnapshot()
+  }, [portfolioId, portfolioVersion])
 
   useLayoutEffect(
     () => () => {
       reading.current?.abort()
+      readingClasses.current?.abort()
       mutation.current?.abort()
       mutation.current = null
     },
@@ -193,14 +257,17 @@ export function PortfolioHoldings({
   )
 
   async function submit(
-    kind: 'asset' | 'purchase',
+    kind: Mutation,
     action: (signal: AbortSignal) => Promise<string>,
   ) {
     if (pending || mutation.current) return
     const controller = new AbortController()
     mutation.current = controller
-    const setFeedback =
-      kind === 'asset' ? setAssetFeedback : setPurchaseFeedback
+    const setFeedback = {
+      asset: setAssetFeedback,
+      purchase: setPurchaseFeedback,
+      quote: setQuoteFeedback,
+    }[kind]
     setPendingMutation(kind)
     setFeedback(null)
     try {
@@ -243,6 +310,21 @@ export function PortfolioHoldings({
           purchase: { ...previous.purchase, outcomeUncertain: false },
         }))
       }
+      if (
+        kind === 'quote' &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408 &&
+        (!draft.quote.outcomeUncertain ||
+          error.code === 'idempotency-conflict' ||
+          error.code === 'invalid-holdings-request:quotedAt' ||
+          error.code === 'invalid-holdings-request:unitPrice')
+      ) {
+        updateDraft((previous) => ({
+          ...previous,
+          quote: { ...previous.quote, outcomeUncertain: false },
+        }))
+      }
       if (error.status === 401) {
         onSessionExpired(error)
       } else if (error.status === 404) {
@@ -253,15 +335,19 @@ export function PortfolioHoldings({
           error:
             kind === 'asset'
               ? 'A classe do ativo não está disponível. Confira as classes salvas.'
-              : `O ativo da ${draft.purchase.movementType === 'sale' ? 'venda' : 'compra'} não está disponível. Confira as posições.`,
+              : kind === 'quote'
+                ? 'O ativo da cotação não está disponível. Confira as posições.'
+                : `O ativo da ${draft.purchase.movementType === 'sale' ? 'venda' : 'compra'} não está disponível. Confira as posições.`,
         })
         reloadPositions()
       } else {
         setFeedback({
           error:
-            kind === 'purchase' &&
+            kind !== 'asset' &&
             (error.status === 0 || error.status >= 500 || error.status === 408)
-              ? 'Não foi possível conectar à API ou confirmar a movimentação. Tente novamente com os mesmos dados neste formulário.'
+              ? kind === 'quote'
+                ? 'Não foi possível confirmar a cotação. Tente novamente com os mesmos dados antes de recarregar a página.'
+                : 'Não foi possível conectar à API ou confirmar a movimentação. Tente novamente com os mesmos dados neste formulário.'
               : error.message,
         })
       }
@@ -291,7 +377,29 @@ export function PortfolioHoldings({
     setPurchaseFeedback(null)
   }
 
-  const { asset, purchase } = draft
+  function editQuote(change: Partial<Omit<HoldingsDraft['quote'], 'key'>>) {
+    updateDraft((previous) => ({
+      ...previous,
+      quote: { ...previous.quote, ...change, key: null },
+    }))
+    setQuoteFeedback(null)
+  }
+
+  function openQuoteFor(assetId: string) {
+    focusQuotePrice.current = quotePriceInput.current === null
+    updateDraft((previous) => ({
+      ...previous,
+      quote:
+        previous.quote.assetId === assetId
+          ? previous.quote
+          : { ...emptyHoldingsDraft.quote, assetId },
+    }))
+    setQuoteFeedback(null)
+    setQuoteFormOpen(true)
+    quotePriceInput.current?.focus()
+  }
+
+  const { asset, purchase, quote } = draft
   const movementType = purchase.movementType
   const classSelected = targets.some(({ id }) => id === asset.allocationClassId)
   const assetSelected = positions.some(
@@ -303,6 +411,23 @@ export function PortfolioHoldings({
     purchase.tradeDate !== '' &&
     purchase.quantity.trim() !== '' &&
     purchase.unitPrice.trim() !== ''
+  const quoteAssetSelected = positions.some(
+    ({ assetId }) => assetId === quote.assetId,
+  )
+  const quoteReady =
+    quoteAssetSelected &&
+    quote.unitPrice.trim() !== '' &&
+    quote.quotedAt.trim() !== ''
+  const assetOptions = positionDetails.map(
+    ({ position, optionLabel, collisionKey }) => {
+      const id = reference(collisionKey, position.assetId)
+      return (
+        <option key={position.assetId} value={position.assetId}>
+          {id ? `${optionLabel} · ${id}` : optionLabel}
+        </option>
+      )
+    },
+  )
   const formsDisabled = pending || pendingMutation !== null
   const needsAssetRetry = asset.outcomeUncertain && pendingMutation !== 'asset'
 
@@ -324,12 +449,40 @@ export function PortfolioHoldings({
       )
       if (!signal.aborted)
         updateDraft((previous) => ({
+          ...previous,
           asset: emptyHoldingsDraft.asset,
           purchase: previous.purchase.assetId
             ? previous.purchase
             : { ...previous.purchase, assetId: created.id, key: null },
         }))
       return 'Ativo cadastrado.'
+    })
+  }
+
+  function submitQuote() {
+    if (!quoteReady || loading) return
+    void submit('quote', async (signal) => {
+      const key = quote.key ?? crypto.randomUUID()
+      updateDraft((previous) => ({
+        ...previous,
+        quote: { ...previous.quote, key, outcomeUncertain: true },
+      }))
+      await recordQuote(
+        portfolioId,
+        quote.assetId,
+        {
+          unitPrice: quote.unitPrice.trim().replace(',', '.'),
+          quotedAt: quote.quotedAt.trim(),
+        },
+        key,
+        signal,
+      )
+      if (!signal.aborted)
+        updateDraft((previous) => ({
+          ...previous,
+          quote: { ...emptyHoldingsDraft.quote, assetId: quote.assetId },
+        }))
+      return 'Cotação registrada.'
     })
   }
 
@@ -506,16 +659,7 @@ export function PortfolioHoldings({
                 <option value="" disabled>
                   Selecione um ativo
                 </option>
-                {positionDetails.map(
-                  ({ position, optionLabel, collisionKey }) => {
-                    const id = reference(collisionKey, position.assetId)
-                    return (
-                      <option key={position.assetId} value={position.assetId}>
-                        {id ? `${optionLabel} · ${id}` : optionLabel}
-                      </option>
-                    )
-                  },
-                )}
+                {assetOptions}
               </select>
             </label>
             <label>
@@ -600,6 +744,233 @@ export function PortfolioHoldings({
         </form>
       </div>
 
+      <div className="wallet-quote">
+        <button
+          type="button"
+          aria-expanded={quoteFormOpen}
+          aria-controls={quoteFormOpen ? 'wallet-quote-form' : undefined}
+          disabled={formsDisabled || positions.length === 0}
+          onClick={() => setQuoteFormOpen(!quoteFormOpen)}
+        >
+          {quoteFormOpen
+            ? 'Ocultar formulário de cotação'
+            : 'Adicionar cotação manual'}
+        </button>
+        {quoteFormOpen && (
+          <form
+            id="wallet-quote-form"
+            aria-label="Cotação manual"
+            onSubmit={(event) => {
+              event.preventDefault()
+              submitQuote()
+            }}
+          >
+            <fieldset
+              className="wallet-purchase-fields"
+              disabled={formsDisabled || positions.length === 0}
+            >
+              <label className="wallet-purchase-asset">
+                Ativo da cotação
+                <select
+                  value={quoteAssetSelected ? quote.assetId : ''}
+                  disabled={quote.outcomeUncertain}
+                  required
+                  onChange={(event) =>
+                    editQuote({ assetId: event.target.value })
+                  }
+                >
+                  <option value="" disabled>
+                    Selecione um ativo
+                  </option>
+                  {assetOptions}
+                </select>
+              </label>
+              <label>
+                Preço da cotação (R$)
+                <input
+                  ref={quotePriceInput}
+                  value={quote.unitPrice}
+                  disabled={quote.outcomeUncertain}
+                  inputMode="decimal"
+                  required
+                  onChange={(event) =>
+                    editQuote({ unitPrice: event.target.value })
+                  }
+                />
+              </label>
+              <div>
+                <label>
+                  Data e hora da cotação com fuso
+                  <input
+                    value={quote.quotedAt}
+                    disabled={quote.outcomeUncertain}
+                    aria-describedby="wallet-quote-time-hint"
+                    autoComplete="off"
+                    required
+                    onChange={(event) =>
+                      editQuote({ quotedAt: event.target.value })
+                    }
+                  />
+                </label>
+                <p className="wallet-hint" id="wallet-quote-time-hint">
+                  Use o formato 2026-11-10T15:00:00-03:00.
+                </p>
+              </div>
+              <button
+                type="submit"
+                className="wallet-primary"
+                disabled={!quoteReady || loading}
+              >
+                {quote.outcomeUncertain
+                  ? 'Tentar registrar cotação novamente'
+                  : 'Registrar cotação'}
+              </button>
+            </fieldset>
+            {pendingMutation === 'quote' && (
+              <p role="status" className="wallet-notice">
+                Registrando cotação…
+              </p>
+            )}
+            {quote.outcomeUncertain &&
+              pendingMutation !== 'quote' &&
+              quoteFeedback === null && (
+                <p role="status" className="wallet-notice">
+                  Resultado incerto. Reenvie os mesmos dados para confirmar a
+                  cotação.
+                </p>
+              )}
+            <HoldingFeedback feedback={quoteFeedback} />
+          </form>
+        )}
+      </div>
+
+      <section
+        className="wallet-class-overview"
+        aria-labelledby="wallet-class-title"
+      >
+        <div className="wallet-positions-header">
+          <h3 id="wallet-class-title">Valor por classe</h3>
+          <button
+            type="button"
+            disabled={pending || currentClassSnapshot?.loading}
+            onClick={loadClassSnapshot}
+          >
+            Atualizar fotografia
+          </button>
+        </div>
+        {currentClassSnapshot?.loading && (
+          <p role="status" className="wallet-notice">
+            Atualizando valores por classe…
+          </p>
+        )}
+        {currentClassSnapshot?.error && (
+          <p role="alert" className="wallet-error">
+            Valores por classe. {currentClassSnapshot.error.message}
+          </p>
+        )}
+        {currentClassSnapshot?.value && (
+          <>
+            <p className="wallet-hint">
+              Fotografia de{' '}
+              <time dateTime={currentClassSnapshot.value.capturedAt}>
+                {quoteTimeLabel(currentClassSnapshot.value.capturedAt)}
+              </time>
+              . Fonte manual; cotações podem estar defasadas.
+            </p>
+            <p className="wallet-class-total">
+              Valor de mercado das posições:{' '}
+              <strong>
+                {currentClassSnapshot.value.totalAmount === null
+                  ? 'Avaliação incompleta'
+                  : `R$ ${decimalLabel(currentClassSnapshot.value.totalAmount)}`}
+              </strong>
+            </p>
+            {currentClassSnapshot.value.classes.length === 0 ? (
+              <p className="wallet-empty">
+                Defina classes e metas nesta carteira.
+              </p>
+            ) : (
+              <ul className="wallet-class-list">
+                {currentClassSnapshot.value.classes
+                  .toSorted(
+                    (first, second) => first.displayOrder - second.displayOrder,
+                  )
+                  .map((item) => (
+                    <li key={item.classId}>
+                      <h4>{item.name}</h4>
+                      <p>Meta: {decimalLabel(item.targetPercentage)}%</p>
+                      <p>
+                        Valor da classe:{' '}
+                        <strong>
+                          {item.currentAmount === null
+                            ? 'Avaliação incompleta'
+                            : `R$ ${decimalLabel(item.currentAmount)}`}
+                        </strong>
+                      </p>
+                      {item.positions.length === 0 ? (
+                        <p className="wallet-empty">
+                          Nenhuma posição nesta classe.
+                        </p>
+                      ) : (
+                        <ul className="wallet-class-positions">
+                          {item.positions.map((position) => (
+                            <li key={position.assetId}>
+                              <span>
+                                {position.name}
+                                {position.code ? ` · ${position.code}` : ''}
+                              </span>
+                              <span>
+                                {position.marketValue === null
+                                  ? 'Sem cotação para esta posição'
+                                  : `R$ ${decimalLabel(position.marketValue)}`}
+                              </span>
+                              {position.quotedAt && (
+                                <small>
+                                  Fonte: {position.source} · Cotação de{' '}
+                                  <time dateTime={position.quotedAt}>
+                                    {quoteTimeLabel(position.quotedAt)}
+                                  </time>
+                                  {' · Possível defasagem.'}
+                                </small>
+                              )}
+                              {position.missingQuote && (
+                                <>
+                                  <small className="wallet-error">
+                                    Lance uma cotação para {position.name} antes
+                                    de usar esta avaliação.
+                                  </small>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      formsDisabled ||
+                                      quote.outcomeUncertain ||
+                                      loading ||
+                                      Boolean(current?.error) ||
+                                      !positions.some(
+                                        ({ assetId }) =>
+                                          assetId === position.assetId,
+                                      )
+                                    }
+                                    onClick={() =>
+                                      openQuoteFor(position.assetId)
+                                    }
+                                  >
+                                    Lançar cotação para {position.name}
+                                  </button>
+                                </>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
       <div className="wallet-positions">
         <div className="wallet-positions-header">
           <h3>Posições</h3>
@@ -653,7 +1024,32 @@ export function PortfolioHoldings({
                             : `R$ ${decimalLabel(position.averagePrice)}`}
                         </dd>
                       </div>
+                      <div>
+                        <dt>Valor estimado da posição</dt>
+                        <dd>
+                          {position.marketValue === null
+                            ? 'Indisponível sem cotação'
+                            : `R$ ${decimalLabel(position.marketValue)}`}
+                        </dd>
+                      </div>
+                      {position.latestQuote && (
+                        <div>
+                          <dt>Última cotação</dt>
+                          <dd>
+                            R$ {decimalLabel(position.latestQuote.unitPrice)}
+                          </dd>
+                        </div>
+                      )}
                     </dl>
+                    {position.latestQuote && (
+                      <p className="wallet-hint">
+                        Fonte: manual ·{' '}
+                        <time dateTime={position.latestQuote.quotedAt}>
+                          {quoteTimeLabel(position.latestQuote.quotedAt)}
+                        </time>
+                        {' · Possível defasagem.'}
+                      </p>
+                    )}
                   </li>
                 )
               },

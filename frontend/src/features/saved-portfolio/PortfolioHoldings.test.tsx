@@ -9,7 +9,10 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SavedPortfolio } from './SavedPortfolio'
-import type { PortfolioPosition } from './contracts'
+import type {
+  PortfolioPosition,
+  PortfolioSimulationSnapshot,
+} from './contracts'
 
 const portfolioId = 'synthetic-wallet'
 const assetId = 'synthetic-asset'
@@ -29,6 +32,55 @@ const classes = [
     displayOrder: 1,
   },
 ]
+const roundedSnapshot: PortfolioSimulationSnapshot = {
+  portfolioId,
+  portfolioName: 'Carteira de teste',
+  portfolioVersion: 0,
+  currency: 'BRL',
+  capturedAt: '2026-12-01T12:00:00Z',
+  totalAmount: '0.02',
+  classes: [
+    {
+      classId: 'class-a',
+      name: 'Classe A',
+      displayOrder: 0,
+      targetPercentage: '60.0000',
+      currentAmount: '0.02',
+      complete: true,
+      positions: [
+        {
+          assetId: 'asset-one',
+          name: 'Ativo A',
+          code: null,
+          quantity: '0.5',
+          marketValue: '0.01',
+          missingQuote: false,
+          quotedAt: '2026-11-30T12:00:00Z',
+          source: 'MANUAL',
+        },
+        {
+          assetId: 'asset-two',
+          name: 'Ativo B',
+          code: null,
+          quantity: '0.5',
+          marketValue: '0.01',
+          missingQuote: false,
+          quotedAt: '2026-11-30T12:00:00Z',
+          source: 'MANUAL',
+        },
+      ],
+    },
+    {
+      classId: 'class-b',
+      name: 'Classe B',
+      displayOrder: 1,
+      targetPercentage: '40.0000',
+      currentAmount: '0.00',
+      complete: true,
+      positions: [],
+    },
+  ],
+}
 const position = {
   assetId,
   name: 'Ativo sintético',
@@ -38,12 +90,24 @@ const position = {
   quantity: '5.0000000000',
   totalCost: '83.00',
   averagePrice: '16.60000000',
+  latestQuote: null,
+  marketValue: null,
 }
 const emptyPosition = {
   ...position,
   quantity: '0',
   totalCost: '0.00',
   averagePrice: null,
+}
+const quotedAt = '2026-11-10T15:00:00-03:00'
+const quote = {
+  id: 'synthetic-quote',
+  assetId,
+  unitPrice: '10.12345678',
+  quotedAt: '2026-11-10T18:00:00Z',
+  receivedAt: '2026-11-11T00:00:00Z',
+  source: 'MANUAL' as const,
+  currency: 'BRL' as const,
 }
 const purchase = {
   id: 'synthetic-purchase',
@@ -64,6 +128,25 @@ function server(initial: PortfolioPosition[] = [position]) {
   const positionRequest = vi.fn(async (_options: RequestInit) =>
     Response.json({ positions }),
   )
+  const snapshotRequest = vi.fn(async (_options: RequestInit) =>
+    Response.json({
+      portfolioId,
+      portfolioName: 'Carteira de teste',
+      portfolioVersion: version,
+      currency: 'BRL',
+      capturedAt: '2026-11-11T12:00:00Z',
+      totalAmount: '0.00',
+      classes: savedTargets.map((target) => ({
+        classId: target.id,
+        name: target.name,
+        displayOrder: target.displayOrder,
+        targetPercentage: target.targetPercentage,
+        currentAmount: '0.00',
+        complete: true,
+        positions: [],
+      })),
+    }),
+  )
   const assetRequest = vi.fn(async (_options: RequestInit) => {
     positions = [emptyPosition]
     const {
@@ -81,6 +164,10 @@ function server(initial: PortfolioPosition[] = [position]) {
   const purchaseRequest = vi.fn(async (_options: RequestInit) => {
     positions = [position]
     return Response.json(purchase, { status: 201 })
+  })
+  const quoteRequest = vi.fn(async (_options: RequestInit) => {
+    positions = [{ ...position, latestQuote: quote, marketValue: '50.62' }]
+    return Response.json(quote, { status: 201 })
   })
   const saleRequest = vi.fn(async (_options: RequestInit) => {
     positions = [
@@ -125,6 +212,8 @@ function server(initial: PortfolioPosition[] = [position]) {
         })
       case `${base}/positions`:
         return positionRequest(options)
+      case `${base}/simulation-snapshot`:
+        return snapshotRequest(options)
       case `${base}/targets`:
         savedTargets = JSON.parse(String(options.body)).targets
         version += 1
@@ -141,6 +230,8 @@ function server(initial: PortfolioPosition[] = [position]) {
         return assetRequest(options)
       case `${base}/assets/${assetId}/purchases`:
         return purchaseRequest(options)
+      case `${base}/assets/${assetId}/quotes`:
+        return quoteRequest(options)
       case `${base}/assets/${assetId}/sales`:
         return saleRequest(options)
       default:
@@ -149,9 +240,11 @@ function server(initial: PortfolioPosition[] = [position]) {
   })
   return {
     positionRequest,
+    snapshotRequest,
     assetRequest,
     purchaseRequest,
     saleRequest,
+    quoteRequest,
     setPositions: (value: typeof initial) => {
       positions = value
     },
@@ -181,6 +274,320 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('shows the server rounded class subtotal, overall total and an empty class', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Ativo A')
+    expect(
+      within(overview).getByText(/Valor de mercado das posições:/),
+    ).toHaveTextContent('R$ 0,02')
+    const firstClass = within(overview)
+      .getByRole('heading', { name: 'Classe A' })
+      .closest('li')!
+    expect(firstClass).toHaveTextContent('Meta: 60,0000%')
+    expect(firstClass).toHaveTextContent('Valor da classe: R$ 0,02')
+    expect(firstClass).toHaveTextContent('Ativo A')
+    expect(firstClass).toHaveTextContent('Ativo B')
+    expect(within(firstClass).getAllByText('R$ 0,01')).toHaveLength(2)
+    expect(firstClass).toHaveTextContent('Fonte: MANUAL')
+    expect(firstClass).toHaveTextContent('Possível defasagem')
+    const emptyClass = within(overview)
+      .getByRole('heading', { name: 'Classe B' })
+      .closest('li')!
+    expect(emptyClass).toHaveTextContent('R$ 0,00')
+    expect(emptyClass).toHaveTextContent('Nenhuma posição nesta classe')
+  })
+
+  it('marks the class and total incomplete when a positive position has no quote', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: null,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: null,
+            complete: false,
+            positions: [
+              {
+                ...roundedSnapshot.classes[0]!.positions[0]!,
+                marketValue: null,
+                missingQuote: true,
+                quotedAt: null,
+                source: null,
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Sem cotação para esta posição')
+    expect(within(overview).getAllByText('Avaliação incompleta')).toHaveLength(
+      2,
+    )
+    expect(overview).toHaveTextContent('Sem cotação para esta posição')
+    expect(overview).toHaveTextContent('Lance uma cotação para Ativo A')
+    expect(overview).toHaveTextContent('Classe B')
+    expect(overview).toHaveTextContent('R$ 0,00')
+  })
+
+  it('opens the existing quote form for a missing position and refreshes its class value', async () => {
+    const api = server([position])
+    const missingPosition = {
+      ...roundedSnapshot.classes[0]!.positions[0]!,
+      assetId,
+      name: position.name,
+      marketValue: null,
+      missingQuote: true,
+      quotedAt: null,
+      source: null,
+    }
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: null,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: null,
+            complete: false,
+            positions: [missingPosition],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: '50.62',
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: '50.62',
+            positions: [
+              {
+                ...missingPosition,
+                marketValue: '50.62',
+                missingQuote: false,
+                quotedAt: quote.quotedAt,
+                source: 'MANUAL',
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    fireEvent.click(
+      await within(overview).findByRole('button', {
+        name: `Lançar cotação para ${position.name}`,
+      }),
+    )
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    const price = screen.getByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    await waitFor(() => expect(api.snapshotRequest).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(overview).toHaveTextContent('Valor da classe: R$ 50,62'),
+    )
+    expect(overview).not.toHaveTextContent('Avaliação incompleta')
+    expect(api.quoteRequest).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a selectable position before offering the quote shortcut', async () => {
+    const api = server([position])
+    let finishPositions!: (response: Response) => void
+    api.positionRequest.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishPositions = resolve
+        }),
+    )
+    api.snapshotRequest.mockImplementation(async () =>
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: null,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: null,
+            complete: false,
+            positions: [
+              {
+                ...roundedSnapshot.classes[0]!.positions[0]!,
+                assetId,
+                name: position.name,
+                marketValue: null,
+                missingQuote: true,
+                quotedAt: null,
+                source: null,
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const shortcut = await screen.findByRole('button', {
+      name: `Lançar cotação para ${position.name}`,
+    })
+    expect(shortcut).toBeDisabled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    await act(async () => finishPositions(Response.json({}, { status: 503 })))
+    expect(shortcut).toBeDisabled()
+    fireEvent.click(button('Recarregar posições'))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', {
+          name: `Lançar cotação para ${position.name}`,
+        }),
+      ).toBeEnabled(),
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: `Lançar cotação para ${position.name}`,
+      }),
+    )
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+  })
+
+  it('replaces the old class photograph when refreshed', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
+    let finishRefresh!: (response: Response) => void
+    api.snapshotRequest.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishRefresh = resolve
+        }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Ativo A')
+    fireEvent.click(
+      within(overview).getByRole('button', { name: 'Atualizar fotografia' }),
+    )
+    expect(overview).not.toHaveTextContent('Ativo A')
+    expect(overview).toHaveTextContent('Atualizando valores por classe')
+    await act(async () =>
+      finishRefresh(
+        Response.json({
+          ...roundedSnapshot,
+          totalAmount: '0.00',
+          classes: roundedSnapshot.classes.map((item) => ({
+            ...item,
+            currentAmount: '0.00',
+            positions: [],
+          })),
+        }),
+      ),
+    )
+    expect(overview).toHaveTextContent('R$ 0,00')
+    expect(overview).not.toHaveTextContent('Ativo A')
+  })
+
+  it('shows the saved estimate after refreshing and remounting', async () => {
+    const api = server()
+    const mounted = render(<SavedPortfolio />)
+    expect(await screen.findByText('Indisponível sem cotação')).toBeVisible()
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    expect(await screen.findByText('R$ 50,62')).toBeVisible()
+    expect(screen.getByText(/Fonte: manual/i)).toBeVisible()
+    expect(screen.getByText('10/11/2026 18:00:00 UTC')).toHaveAttribute(
+      'datetime',
+      '2026-11-10T18:00:00Z',
+    )
+    expect(screen.getByText(/possível defasagem/i)).toBeVisible()
+    expect(api.quoteRequest.mock.calls[0]?.[0].body).toBe(
+      JSON.stringify({ unitPrice: '10.12345678', quotedAt }),
+    )
+    mounted.unmount()
+    render(<SavedPortfolio />)
+    expect(await screen.findByText('R$ 50,62')).toBeVisible()
+  })
+
+  it('keeps existing estimates readable after the server rejects a quote that normalizes outside the UTC range', async () => {
+    const api = server([
+      {
+        ...position,
+        latestQuote: { ...quote, quotedAt: '0000-01-01T00:00:00Z' },
+        marketValue: '50.62',
+      },
+    ])
+    api.quoteRequest.mockResolvedValueOnce(
+      Response.json(
+        { code: 'invalid-holdings-request', field: 'quotedAt' },
+        { status: 400 },
+      ),
+    )
+    render(<SavedPortfolio />)
+    expect(await screen.findByText('R$ 50,62')).toBeVisible()
+    expect(screen.getByText('01/01/0000 00:00:00 UTC')).toBeVisible()
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10')
+    change('Data e hora da cotação com fuso', '0000-01-01T00:00:00+01:00')
+    fireEvent.click(button('Registrar cotação'))
+    expect(
+      await screen.findByText(/data e hora com fuso horário/i),
+    ).toBeVisible()
+    expect(screen.getByText('R$ 50,62')).toBeVisible()
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toBeEnabled()
+  })
+
+  it('locks an uncertain quote and retries the same facts and key after a network failure', async () => {
+    const api = server()
+    api.quoteRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/confirmar a cotação/i)
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toBeDisabled()
+    fireEvent.click(button('Tentar registrar cotação novamente'))
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    const [first, second] = api.quoteRequest.mock.calls.map(
+      ([request]) => request,
+    )
+    expect(second?.body).toBe(first?.body)
+    const key = new Headers(first?.headers).get('Idempotency-Key')
+    expect(key).toBeTruthy()
+    expect(new Headers(second?.headers).get('Idempotency-Key')).toBe(key)
+  })
   it.each([
     ['availableQuantity', /ultrapassa a quantidade disponível/],
     ['quantity', /quantidade positiva/],
@@ -552,7 +959,11 @@ describe('PortfolioHoldings', () => {
     const holdings = screen.getByRole('region', {
       name: 'Ativos, movimentações e posições',
     })
-    expect(await within(holdings).findByText('R$ 0,00')).toBeVisible()
+    expect(
+      (await within(holdings).findAllByText('R$ 0,00')).some(
+        (element) => element.tagName === 'DD',
+      ),
+    ).toBe(true)
     expect(within(holdings).getByText('Sem posição')).toBeVisible()
   })
 
