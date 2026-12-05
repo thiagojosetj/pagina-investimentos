@@ -119,6 +119,11 @@ function App() {
     version: number
     portfolioId: string
   } | null>(null)
+  const [quoteRequest, setQuoteRequest] = useState<{
+    version: number
+    portfolioId: string
+    assetId: string
+  } | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const previousView = useRef(activeView)
 
@@ -188,6 +193,15 @@ function App() {
       portfolioId,
     }))
     openView('simulator')
+  }
+
+  function quoteMissingPosition(portfolioId: string, assetId: string) {
+    setQuoteRequest((current) => ({
+      version: (current?.version ?? 0) + 1,
+      portfolioId,
+      assetId,
+    }))
+    openView('wallet')
   }
 
   return (
@@ -302,6 +316,7 @@ function App() {
             initialPreset={demoTransfer?.preset}
             active={activeView === 'simulator'}
             portfolioRequest={portfolioRequest}
+            onQuoteMissing={quoteMissingPosition}
           />
         </div>
         <div className="app-view" hidden={activeView !== 'wallet'}>
@@ -315,6 +330,7 @@ function App() {
             <SavedPortfolio
               active={activeView === 'wallet'}
               onOpenSimulator={simulateSavedPortfolio}
+              quoteRequest={quoteRequest}
             />
           )}
         </div>

@@ -335,10 +335,12 @@ export function ContributionSimulator({
   initialPreset,
   active = true,
   portfolioRequest,
+  onQuoteMissing,
 }: {
   initialPreset?: SimulationDraftPreset
   active?: boolean
   portfolioRequest?: { version: number; portfolioId: string } | null
+  onQuoteMissing?: (portfolioId: string, assetId: string) => void
 }) {
   const [allocations, setAllocations] = useState<DraftAllocation[]>(() =>
     (initialPreset?.allocations ?? INITIAL_ALLOCATIONS).map((allocation) => ({
@@ -373,6 +375,10 @@ export function ContributionSimulator({
     contribution: string
     includeSales: boolean
     isDemoPreset: boolean
+  } | null>(null)
+  const pendingQuoteContribution = useRef<{
+    portfolioId: string
+    value: string
   } | null>(null)
   const nextClassNumber = useRef(
     Math.max(5, (initialPreset?.allocations.length ?? 4) + 1),
@@ -584,6 +590,14 @@ export function ContributionSimulator({
       setSnapshot(null)
       setSelectedPortfolioId('')
       setIsDemoPreset(false)
+      const savedContribution = pendingQuoteContribution.current
+      if (
+        savedContribution &&
+        savedContribution.portfolioId === requestedPortfolioId
+      ) {
+        setContribution(savedContribution.value)
+        pendingQuoteContribution.current = null
+      }
       if (requestedPortfolioId) void loadWalletSnapshot(requestedPortfolioId)
     } catch (failure) {
       if (walletRequest.current === controller) {
@@ -660,6 +674,11 @@ export function ContributionSimulator({
             return null
           })
           .find((issue) => issue !== null)
+  const missingQuote = snapshot?.classes
+    .flatMap((item) =>
+      item.positions.map((position) => ({ ...position, className: item.name })),
+    )
+    .find((position) => position.missingQuote)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -845,6 +864,22 @@ export function ContributionSimulator({
               )}
             </ul>
             {snapshotIssue ? <p role="alert">{snapshotIssue}</p> : null}
+            {missingQuote && onQuoteMissing && selectedPortfolioId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  pendingQuoteContribution.current = {
+                    portfolioId: selectedPortfolioId,
+                    value: contribution,
+                  }
+                  onQuoteMissing(selectedPortfolioId, missingQuote.assetId)
+                }}
+              >
+                Lançar cotação de {missingQuote.name}
+                {missingQuote.code ? ` · ${missingQuote.code}` : ''} ·{' '}
+                {missingQuote.className} na Carteira
+              </button>
+            ) : null}
           </div>
         ) : null}
 
