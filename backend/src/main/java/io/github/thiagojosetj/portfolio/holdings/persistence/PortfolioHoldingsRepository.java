@@ -123,6 +123,22 @@ public class PortfolioHoldingsRepository {
         .list();
   }
 
+  public List<Movement> movementsForOwnedPortfolio(UUID owner, UUID portfolio) {
+    return jdbc.sql(
+            """
+        SELECT m.id, m.asset_id, m.movement_type, m.trade_date, m.quantity, m.unit_price,
+               m.fee, m.gross_cost, m.created_at
+        FROM portfolio_movement m
+        JOIN portfolio p ON p.id = m.portfolio_id
+        WHERE p.owner_user_id = :owner AND p.id = :portfolio
+        ORDER BY m.asset_id, m.trade_date, m.created_at, m.movement_order
+        """)
+        .param("owner", owner)
+        .param("portfolio", portfolio)
+        .query((row, index) -> movement(row))
+        .list();
+  }
+
   public boolean insertSale(UUID portfolio, UUID author, String key, Movement sale) {
     return jdbc.sql(
                 """

@@ -2,9 +2,14 @@ package io.github.thiagojosetj.portfolio.holdings.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import io.github.thiagojosetj.portfolio.TestcontainersConfiguration;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseResult;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository.Movement;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioNotFoundException;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -29,6 +34,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -45,6 +51,58 @@ class PortfolioHoldingsServiceIntegrationTest {
   @Autowired PortfolioHoldingsService service;
   @Autowired JdbcTemplate jdbc;
   @Autowired PlatformTransactionManager transactionManager;
+  @MockitoSpyBean PortfolioHoldingsRepository repository;
+
+  @Test
+  void ownedPortfolioWithoutAssetsSkipsMovementQuery() {
+    var f = fixture();
+    var emptyPortfolio = UUID.randomUUID();
+    jdbc.update(
+        "INSERT INTO portfolio (id, owner_user_id, name) VALUES (?, ?, 'Carteira vazia')",
+        emptyPortfolio,
+        f.owner());
+
+    assertThat(service.findPositions(f.owner(), emptyPortfolio)).isEmpty();
+    verify(repository, never()).movementsForOwnedPortfolio(any(), any());
+  }
+
+  @Test
+  void movementQueryOnlyReturnsHistoryForPortfolioOwner() {
+    var f = fixture();
+    var other = fixture();
+    buy(f, "compra-do-titular", "2", "7", "0");
+    buy(other, "compra-alheia", "9", "99", "0");
+
+    assertThat(repository.movementsForOwnedPortfolio(f.owner(), f.portfolio()))
+        .extracting(Movement::assetId)
+        .containsExactly(f.asset());
+    assertThat(repository.movementsForOwnedPortfolio(other.owner(), f.portfolio())).isEmpty();
+  }
+
+  @Test
+  void batchReadsOrderedHistoriesWithoutMixingAssetsOrOwners() {
+    var f = fixture();
+    var other = fixture();
+    var second =
+        service.createAsset(f.owner(), f.portfolio(), f.allocationClass(), "A segundo", null);
+    service.createAsset(f.owner(), f.portfolio(), f.allocationClass(), "B vazio", null);
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "primeira", "2026-11-27", "5", "10", "0");
+    service.recordSale(f.owner(), f.portfolio(), f.asset(), "venda", "2026-11-29", "2", "20", "0");
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "retroativa", "2026-11-28", "5", "20", "0");
+    service.recordPurchase(f.owner(), f.portfolio(), second.id(), "segundo", TODAY, "2", "7", "0");
+    buy(other, "outra-carteira", "9", "99", "0");
+    var positions = service.findPositions(f.owner(), f.portfolio());
+    assertThat(positions).hasSize(3);
+    assertThat(positions.get(0).amounts().quantity()).isEqualByComparingTo("2");
+    assertThat(positions.get(0).amounts().totalCost()).isEqualByComparingTo("14.00");
+    assertThat(positions.get(1).amounts().quantity()).isEqualByComparingTo("0");
+    assertThat(positions.get(2).amounts().quantity()).isEqualByComparingTo("8");
+    assertThat(positions.get(2).amounts().totalCost()).isEqualByComparingTo("120.00");
+    assertThatThrownBy(() -> service.findPositions(other.owner(), f.portfolio()))
+        .isInstanceOf(PortfolioNotFoundException.class);
+  }
 
   @Test
   void databaseRejectsSaleExceedingCombinedLimit() {

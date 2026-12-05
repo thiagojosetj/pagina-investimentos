@@ -19,6 +19,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -158,11 +159,18 @@ public class PortfolioHoldingsService {
     if (rows.isEmpty()) {
       throw new PortfolioNotFoundException();
     }
+    // A missing asset in the left join means the owned portfolio has no assets.
+    if (rows.getFirst().isEmpty()) {
+      return List.of();
+    }
+    var histories =
+        repository.movementsForOwnedPortfolio(owner, portfolio).stream()
+            .collect(Collectors.groupingBy(Movement::assetId));
     return rows.stream()
         .flatMap(Optional::stream)
         .map(
             row -> {
-              var position = rebuild(repository.movements(portfolio, row.asset().id()));
+              var position = rebuild(histories.getOrDefault(row.asset().id(), List.of()));
               return new PositionView(
                   row.asset(), PositionAmounts.from(position.quantity(), position.cost()));
             })

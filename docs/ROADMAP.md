@@ -200,7 +200,7 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-013 — Compra manual e posição derivada
 
-- **Status:** implementado e validado localmente na branch de trabalho. Push, CI e publicação do incremento ainda não ocorreram.
+- **Status:** implementado, validado localmente e integrado à `main` remota.
 - **Objetivo:** cadastrar um ativo da carteira, registrar compra manual e mostrar quantidade, custo e preço médio derivados.
 - **Dependências:** INC-012A.
 - **Critérios de aceite:** comandos com propriedade e validação no servidor, compra atômica e idempotente, posição determinística e recuperada após recarregar.
@@ -209,7 +209,7 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-014 — Venda manual e validações
 
-- **Status:** proposto.
+- **Status:** implementado, validado localmente e integrado à `main` remota.
 - **Objetivo:** registrar venda sem permitir posição negativa.
 - **Dependências:** INC-013.
 - **Critérios de aceite:** quantidade disponível verificada no servidor; simplificação de resultado claramente rotulada.

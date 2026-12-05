@@ -2,6 +2,8 @@ package io.github.thiagojosetj.portfolio.holdings.api;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -243,7 +245,7 @@ class PortfolioHoldingsMvcTest {
 
   @Test
   void returnsPositionStringsAndAnExplicitNullAverageForAnEmptyPosition() throws Exception {
-    when(repository.movements(PORTFOLIO, ASSET))
+    when(repository.movementsForOwnedPortfolio(OWNER, PORTFOLIO))
         .thenReturn(
             List.of(
                 new PortfolioHoldingsRepository.Movement(
@@ -284,6 +286,8 @@ class PortfolioHoldingsMvcTest {
         .andExpect(jsonPath("$.positions[1].totalCost").value("0.00"))
         .andExpect(jsonPath("$.positions[1].averagePrice").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(header().string("Cache-Control", "private, no-store"));
+    verify(repository).movementsForOwnedPortfolio(OWNER, PORTFOLIO);
+    verify(repository, never()).movements(any(), any());
   }
 
   private static PurchaseView storedPurchase() {
