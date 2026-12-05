@@ -61,6 +61,7 @@ class PortfolioSimulationSnapshotIntegrationTest {
     assertThat(snapshot.classes()).hasSize(2);
     assertThat(snapshot.classes().getFirst().currentAmount()).isEqualByComparingTo("0.02");
     assertThat(snapshot.classes().getFirst().unrealizedResult()).isEqualByComparingTo("-0.98");
+    assertThat(snapshot.totalUnrealizedResult()).isEqualByComparingTo("-0.98");
     assertThat(snapshot.classes().getFirst().positions())
         .extracting(position -> position.unrealizedResult())
         .allSatisfy(result -> assertThat(result).isEqualByComparingTo("-0.49"));

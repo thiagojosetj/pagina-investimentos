@@ -503,6 +503,8 @@ export async function readSimulationSnapshot(
     value.currency !== 'BRL' ||
     !isUtcTimestamp(value.capturedAt) ||
     (value.totalAmount !== null && !isDecimal(value.totalAmount, 2)) ||
+    (value.totalUnrealizedResult !== null &&
+      !isSignedDecimal(value.totalUnrealizedResult, 2)) ||
     !Array.isArray(value.classes) ||
     value.classes.length > 20 ||
     !value.classes.every(

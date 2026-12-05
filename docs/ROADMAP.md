@@ -245,7 +245,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-016 — Definir indicadores e fórmulas
 
-- **Status:** fórmula limitada de resultado não realizado estimado por posição e soma por classe implementadas; demais indicadores ainda exigem definição.
+- **Status:** fórmula limitada de resultado não realizado estimado por posição, soma por classe e total da fotografia implementados; demais indicadores ainda exigem definição.
 - **Objetivo:** definir patrimônio, saldo, custo, preço médio, resultados, rentabilidade e indicadores de proventos sem ambiguidade.
 - **Dependências:** modelo de movimentações do INC-012.
 - **Critérios de aceite:** período, fórmula, escala, arredondamento e tratamento de compras, vendas, custos e proventos documentados.
@@ -254,7 +254,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-017 — Dashboard por categoria e ativo
 
-- **Status:** proposto; a visão privada por classe já mostra valores, meta, participação atual, desvio e soma do resultado não realizado estimado das posições. Demais indicadores aguardam definição. A demonstração visual sintética segue separada.
+- **Status:** proposto; a visão privada por classe já mostra valores, meta, participação atual, desvio e resultado não realizado estimado por posição, classe e total. Demais indicadores aguardam definição. A demonstração visual sintética segue separada.
 - **Objetivo:** consolidar valor das posições, resultados e alocação em uma superfície responsiva; caixa só compõe o saldo depois do INC-023.
 - **Dependências:** INC-015 e INC-016.
 - **Critérios de aceite:** visão por categoria e ativo, estados sem dados/cotação e origem dos valores visível.

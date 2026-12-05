@@ -75,6 +75,12 @@ public class PortfolioSimulationSnapshotService {
                 .map(ClassValue::currentAmount)
                 .reduce(new BigDecimal("0.00"), BigDecimal::add)
             : null;
+    BigDecimal totalUnrealizedResult =
+        total == null
+            ? null
+            : classes.stream()
+                .map(ClassValue::unrealizedResult)
+                .reduce(new BigDecimal("0.00"), BigDecimal::add);
     List<ClassValue> comparedClasses =
         total == null || total.signum() == 0
             ? classes
@@ -99,7 +105,13 @@ public class PortfolioSimulationSnapshotService {
                     })
                 .toList();
     return new Snapshot(
-        portfolio.id(), portfolio.name(), portfolio.version(), capturedAt, total, comparedClasses);
+        portfolio.id(),
+        portfolio.name(),
+        portfolio.version(),
+        capturedAt,
+        total,
+        totalUnrealizedResult,
+        comparedClasses);
   }
 
   private static PositionValue positionValue(PositionView position) {
@@ -125,6 +137,7 @@ public class PortfolioSimulationSnapshotService {
       long portfolioVersion,
       Instant capturedAt,
       BigDecimal totalAmount,
+      BigDecimal totalUnrealizedResult,
       List<ClassValue> classes) {}
 
   public record ClassValue(
