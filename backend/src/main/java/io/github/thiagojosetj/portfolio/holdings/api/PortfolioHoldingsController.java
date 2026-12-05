@@ -120,6 +120,26 @@ public class PortfolioHoldingsController {
     }
   }
 
+  @GetMapping("/assets/{assetId}/quotes")
+  public QuotePageResponse findQuotes(
+      @AuthenticationPrincipal SessionPrincipal user,
+      @PathVariable UUID portfolioId,
+      @PathVariable UUID assetId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    if (page < 0 || page > 100000 || size < 1 || size > 100)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paginação inválida.");
+    var result = service.findQuotes(user.userId(), portfolioId, assetId, page, size);
+    return new QuotePageResponse(
+        result.quotes().stream().map(QuoteResponse::from).toList(),
+        result.page(),
+        result.size(),
+        result.hasMore());
+  }
+
+  public record QuotePageResponse(
+      List<QuoteResponse> quotes, int page, int size, boolean hasMore) {}
+
   @GetMapping("/positions")
   public PositionListResponse findPositions(
       @AuthenticationPrincipal SessionPrincipal user, @PathVariable UUID portfolioId) {

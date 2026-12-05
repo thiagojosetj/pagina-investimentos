@@ -365,20 +365,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.wallet-quote-history,
 .wallet-movement-history {
   margin-top: 16px;
 }
 
+.wallet-quote-history ol,
 .wallet-movement-history ol {
   padding-left: 24px;
   line-height: 1.7;
   font-variant-numeric: tabular-nums;
 }
-
+.wallet-quote-history ol li,
 .wallet-movement-history ol li {
   margin-block: 8px;
 }
 
+.wallet-quote-pages,
 .wallet-movement-pages {
   display: flex;
   flex-wrap: wrap;

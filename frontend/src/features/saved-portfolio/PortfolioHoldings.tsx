@@ -15,6 +15,7 @@ import {
   WalletApiError,
 } from './api'
 import { emptyHoldingsDraft, purchaseRequest } from './contracts'
+import { QuoteHistory } from './QuoteHistory'
 import { MovementHistory } from './MovementHistory'
 import type {
   HoldingsDraft,
@@ -1069,8 +1070,15 @@ export function PortfolioHoldings({
                         {' · Possível defasagem.'}
                       </p>
                     )}
+                    <QuoteHistory
+                      key={`quote-${portfolioId}-${position.assetId}-${historyRevision}`}
+                      portfolioId={portfolioId}
+                      assetId={position.assetId}
+                      name={id ? `${optionLabel} · ${id}` : optionLabel}
+                      onSessionExpired={onSessionExpired}
+                    />
                     <MovementHistory
-                      key={`${portfolioId}-${position.assetId}-${historyRevision}`}
+                      key={`movement-${portfolioId}-${position.assetId}-${historyRevision}`}
                       portfolioId={portfolioId}
                       assetId={position.assetId}
                       name={id ? `${optionLabel} · ${id}` : optionLabel}

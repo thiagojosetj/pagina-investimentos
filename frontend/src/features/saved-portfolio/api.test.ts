@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createAsset,
+  readQuoteHistory,
   readPositions,
   readSession,
   recordPurchase,
@@ -168,6 +169,54 @@ function mutationServer(result: unknown, status: number) {
 }
 
 describe('manual holdings API', () => {
+  it('loads a bounded quote page and rejects a quote for another asset', async () => {
+    const quote = {
+      id: 'quote-1',
+      assetId: 'synthetic/asset',
+      unitPrice: '10.12345678',
+      quotedAt: '2026-11-29T18:00:00Z',
+      receivedAt: '2026-11-30T02:59:59Z',
+      source: 'MANUAL',
+      currency: 'BRL',
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        quotes: [quote],
+        page: 0,
+        size: 20,
+        hasMore: false,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    expect(
+      await readQuoteHistory(
+        'synthetic/portfolio',
+        'synthetic/asset',
+        0,
+        new AbortController().signal,
+      ),
+    ).toMatchObject({ quotes: [quote], hasMore: false })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/portfolios/synthetic%2Fportfolio/assets/synthetic%2Fasset/quotes?page=0',
+      expect.objectContaining({ cache: 'no-store' }),
+    )
+    fetchMock.mockResolvedValue(
+      Response.json({
+        quotes: [{ ...quote, assetId: 'foreign' }],
+        page: 0,
+        size: 20,
+        hasMore: false,
+      }),
+    )
+    await expect(
+      readQuoteHistory(
+        'synthetic/portfolio',
+        'synthetic/asset',
+        0,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(WalletApiError)
+  })
   it('creates an asset with CSRF, the exact request body and an encoded portfolio ID', async () => {
     const fetchMock = mutationServer(asset, 201)
     const body = {

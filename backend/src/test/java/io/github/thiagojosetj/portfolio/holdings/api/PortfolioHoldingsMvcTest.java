@@ -88,6 +88,32 @@ class PortfolioHoldingsMvcTest {
   }
 
   @Test
+  void quoteHistoryIsPrivateLimitedAndIncludesReferenceAndReceipt() throws Exception {
+    var path = ROOT + "/assets/" + ASSET + "/quotes";
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    when(repository.ownedAssetExists(OWNER, PORTFOLIO, ASSET)).thenReturn(true);
+    when(repository.quotePage(OWNER, PORTFOLIO, ASSET, 0, 20))
+        .thenReturn(
+            List.of(
+                new QuoteView(
+                    UUID.randomUUID(),
+                    ASSET,
+                    new ManualQuote(new BigDecimal("10.12345678"), NOW.minusSeconds(60)),
+                    NOW)));
+    mvc.perform(get(path).with(authentication(auth())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.quotes[0].unitPrice").value("10.12345678"))
+        .andExpect(jsonPath("$.quotes[0].quotedAt").value(NOW.minusSeconds(60).toString()))
+        .andExpect(jsonPath("$.quotes[0].receivedAt").value(NOW.toString()))
+        .andExpect(jsonPath("$.quotes[0].source").value("MANUAL"))
+        .andExpect(jsonPath("$.hasMore").value(false));
+    mvc.perform(get(path + "?size=101").with(authentication(auth())))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get(path + "?page=-1").with(authentication(auth())))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void movementHistoryIsPrivateLimitedAndRejectsInvalidPaging() throws Exception {
     var path = ROOT + "/assets/" + ASSET + "/movements";
     mvc.perform(get(path)).andExpect(status().isUnauthorized());

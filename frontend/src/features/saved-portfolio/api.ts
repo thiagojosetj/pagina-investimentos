@@ -6,6 +6,7 @@ import type {
   PortfolioSimulationSnapshot,
   PurchaseRequest,
   QuoteRequest,
+  QuoteHistoryPage,
   RecordedQuote,
   RecordedPurchase,
   SavedPortfolio,
@@ -332,6 +333,29 @@ export async function readPositions(
   )
     return invalidResponse()
   return value.positions
+}
+
+export async function readQuoteHistory(
+  portfolioId: string,
+  assetId: string,
+  page: number,
+  signal: AbortSignal,
+): Promise<QuoteHistoryPage> {
+  const value = await request(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/assets/${encodeURIComponent(assetId)}/quotes?page=${page}`,
+    { signal },
+  )
+  if (
+    !isObject(value) ||
+    value.page !== page ||
+    value.size !== 20 ||
+    typeof value.hasMore !== 'boolean' ||
+    !Array.isArray(value.quotes) ||
+    value.quotes.length > 20 ||
+    !value.quotes.every((quote: unknown) => isQuote(quote, assetId))
+  )
+    return invalidResponse()
+  return value as unknown as QuoteHistoryPage
 }
 
 export async function readMovements(

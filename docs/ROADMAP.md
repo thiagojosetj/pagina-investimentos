@@ -232,6 +232,13 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 - **Critérios de aceite:** página privada de até 100 movimentos (20 por padrão), propriedade de carteira e ativo, ordem por data da operação, criação e sequência persistida; carteira trocada não conserva histórico na tela.
 - **Verificações:** fluxo de compra/venda, lançamento retroativo, carteira e ativo alheios, vazio, paginação, erro e teclado.
 
+### INC-015A — Histórico privado de cotações manuais
+
+- **Status:** implementação local em validação.
+- **Objetivo:** conferir após recarga preço, fonte, referência e recebimento das cotações do ativo.
+- **Critérios de aceite:** páginas de 20 registros por padrão (máximo 100), propriedade de carteira e ativo, ordem da cotação vigente (referência, recebimento e sequência persistida), mais recente primeiro; troca de carteira e nova cotação atualizam a tela.
+- **Verificações:** endpoint privado, PostgreSQL, interface com vazio, erro, retry, homônimos e paginação.
+
 ## Fase 4 — Acompanhamento da carteira
 
 Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-MVP ainda precisa ser ratificada.
