@@ -1,6 +1,10 @@
 # Status do projeto
 
-**Última verificação integral local (05/12/2026):** 258 testes backend com Docker/PostgreSQL 18.6 e 198 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+**Última verificação integral local (05/12/2026):** 266 testes backend com Docker/PostgreSQL 18.6 e 199 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+
+## Limite da simulação pública
+
+O POST de cálculo aceita até 60 requisições por cliente em uma janela móvel de um minuto. Responde HTTP 429 com `Retry-After` e mensagem legível quando o limite é atingido. O identificador padrão é o endereço da conexão; o uso de `CF-Connecting-IP` depende de configuração explícita em um ingresso público confiável. O estado é local à instância e reinicia com o serviço. A configuração operacional necessária antes de publicar está em [render-deployment.md](render-deployment.md).
 
 ## INC-015 — Cotação manual e valor estimado por posição
 

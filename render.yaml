@@ -15,5 +15,9 @@ services:
         value: demo
       - key: SERVER_ADDRESS
         value: 0.0.0.0
+      - key: PORTFOLIO_API_MAX_REQUESTS_PER_MINUTE
+        value: 60
+      - key: PORTFOLIO_API_CLIENT_IP_SOURCE
+        value: cloudflare
       - key: JAVA_TOOL_OPTIONS
         value: -XX:MaxRAMPercentage=50.0 -XX:+UseSerialGC
