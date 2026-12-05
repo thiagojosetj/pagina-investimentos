@@ -57,6 +57,8 @@ public class PortfolioSimulationSnapshotController {
       int displayOrder,
       String targetPercentage,
       String currentAmount,
+      String currentPercentage,
+      String deviationPercentagePoints,
       boolean complete,
       List<PositionResponse> positions) {
     static ClassResponse from(ClassValue value) {
@@ -66,6 +68,10 @@ public class PortfolioSimulationSnapshotController {
           value.displayOrder(),
           value.targetPercentage(),
           value.currentAmount() == null ? null : value.currentAmount().toPlainString(),
+          value.currentPercentage() == null ? null : value.currentPercentage().toPlainString(),
+          value.deviationPercentagePoints() == null
+              ? null
+              : value.deviationPercentagePoints().toPlainString(),
           value.complete(),
           value.positions().stream().map(PositionResponse::from).toList());
     }

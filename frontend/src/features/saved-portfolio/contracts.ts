@@ -35,6 +35,8 @@ export interface PortfolioSimulationSnapshot {
     displayOrder: number
     targetPercentage: string
     currentAmount: string | null
+    currentPercentage: string | null
+    deviationPercentagePoints: string | null
     complete: boolean
     positions: Array<{
       assetId: string

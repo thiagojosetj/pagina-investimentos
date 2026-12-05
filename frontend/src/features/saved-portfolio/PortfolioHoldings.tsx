@@ -69,6 +69,10 @@ function decimalLabel(value: string) {
   return value.replace('.', ',')
 }
 
+function deviationLabel(value: string) {
+  return `${value.startsWith('-') || value === '0.0000' ? '' : '+'}${decimalLabel(value)}`
+}
+
 function quoteTimeLabel(quotedAt: string) {
   const [date, time] = quotedAt.split('T')
   return `${date!.split('-').reverse().join('/')} ${time!.slice(0, -1)} UTC`
@@ -899,6 +903,18 @@ export function PortfolioHoldings({
                     <li key={item.classId}>
                       <h4>{item.name}</h4>
                       <p>Meta: {decimalLabel(item.targetPercentage)}%</p>
+                      <p>
+                        Participação atual:{' '}
+                        {item.currentPercentage === null
+                          ? 'Indisponível (total zero ou avaliação incompleta)'
+                          : `${decimalLabel(item.currentPercentage)}%`}
+                      </p>
+                      <p>
+                        Desvio da meta:{' '}
+                        {item.deviationPercentagePoints === null
+                          ? 'Indisponível (total zero ou avaliação incompleta)'
+                          : `${deviationLabel(item.deviationPercentagePoints)} p.p.`}
+                      </p>
                       <p>
                         Valor da classe:{' '}
                         <strong>

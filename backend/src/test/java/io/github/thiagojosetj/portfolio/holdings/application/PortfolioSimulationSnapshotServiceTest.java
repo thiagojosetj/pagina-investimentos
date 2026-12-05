@@ -54,6 +54,64 @@ class PortfolioSimulationSnapshotServiceTest {
         .containsExactly(new BigDecimal("0.01"), new BigDecimal("0.01"));
     assertThat(snapshot.classes().get(1).currentAmount()).isEqualByComparingTo("0.00");
     assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.02");
+    assertThat(snapshot.classes().getFirst().currentPercentage()).isEqualByComparingTo("100.0000");
+    assertThat(snapshot.classes().getFirst().deviationPercentagePoints())
+        .isEqualByComparingTo("40.0000");
+    assertThat(snapshot.classes().get(1).currentPercentage()).isEqualByComparingTo("0.0000");
+    assertThat(snapshot.classes().get(1).deviationPercentagePoints())
+        .isEqualByComparingTo("-40.0000");
+  }
+
+  @Test
+  void comparesRoundedClassAmountsWithFourDecimalPlaces() {
+    when(management.findPortfolio(owner, portfolio)).thenReturn(portfolioView());
+    when(holdings.findPositions(owner, portfolio))
+        .thenReturn(
+            List.of(
+                position(stocks, "Ativo A", "0.5", "0.01"),
+                position(funds, "Ativo B", "0.5", "0.01"),
+                position(funds, "Ativo C", "0.5", "0.01")));
+
+    var snapshot = service.read(owner, portfolio);
+
+    assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.03");
+    assertThat(snapshot.classes().getFirst().currentPercentage()).isEqualByComparingTo("33.3333");
+    assertThat(snapshot.classes().getFirst().deviationPercentagePoints())
+        .isEqualByComparingTo("-26.6667");
+    assertThat(snapshot.classes().get(1).currentPercentage()).isEqualByComparingTo("66.6667");
+    assertThat(snapshot.classes().get(1).deviationPercentagePoints())
+        .isEqualByComparingTo("26.6667");
+  }
+
+  @Test
+  void usesTheSameHalfEvenPercentageRoundingAsContributionSimulation() {
+    when(management.findPortfolio(owner, portfolio)).thenReturn(portfolioView());
+    when(holdings.findPositions(owner, portfolio))
+        .thenReturn(
+            List.of(
+                position(stocks, "Ativo A", "1", "0.01"), position(funds, "Ativo B", "1", "6.39")));
+
+    var snapshot = service.read(owner, portfolio);
+
+    assertThat(snapshot.totalAmount()).isEqualByComparingTo("6.40");
+    assertThat(snapshot.classes().getFirst().currentPercentage()).isEqualByComparingTo("0.1562");
+    assertThat(snapshot.classes().get(1).currentPercentage()).isEqualByComparingTo("99.8438");
+  }
+
+  @Test
+  void zeroTotalLeavesAllComparisonsUndefined() {
+    when(management.findPortfolio(owner, portfolio)).thenReturn(portfolioView());
+    when(holdings.findPositions(owner, portfolio)).thenReturn(List.of());
+
+    var snapshot = service.read(owner, portfolio);
+
+    assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.00");
+    assertThat(snapshot.classes())
+        .allSatisfy(
+            item -> {
+              assertThat(item.currentPercentage()).isNull();
+              assertThat(item.deviationPercentagePoints()).isNull();
+            });
   }
 
   @Test
@@ -79,6 +137,12 @@ class PortfolioSimulationSnapshotServiceTest {
     assertThat(snapshot.classes().get(1).complete()).isTrue();
     assertThat(snapshot.classes().get(1).currentAmount()).isEqualByComparingTo("0.00");
     assertThat(snapshot.totalAmount()).isNull();
+    assertThat(snapshot.classes())
+        .allSatisfy(
+            item -> {
+              assertThat(item.currentPercentage()).isNull();
+              assertThat(item.deviationPercentagePoints()).isNull();
+            });
   }
 
   @Test

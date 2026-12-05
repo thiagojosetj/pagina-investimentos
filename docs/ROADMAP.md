@@ -240,7 +240,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-017 — Dashboard por categoria e ativo
 
-- **Status:** proposto; demonstração visual sintética implementada localmente, sem persistência ou cotações.
+- **Status:** proposto; a visão privada por classe já mostra valores, meta, participação atual e desvio, enquanto resultado e dashboard por ativo aguardam as demais fórmulas. A demonstração visual sintética segue separada.
 - **Objetivo:** consolidar valor das posições, resultados e alocação em uma superfície responsiva; caixa só compõe o saldo depois do INC-023.
 - **Dependências:** INC-015 e INC-016.
 - **Critérios de aceite:** visão por categoria e ativo, estados sem dados/cotação e origem dos valores visível.
@@ -303,7 +303,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-024 — Simulador preenchido pela carteira salva
 
-- **Status:** implementado e validado localmente em 05/12/2026; regra por ativo continua pendente.
+- **Status:** integrado à `main` no PR #32 em 05/12/2026; regra por ativo continua pendente.
 - **Objetivo:** oferecer “usar minha carteira” para carregar posições avaliadas e metas do usuário sem redigitação.
 - **Dependências:** INC-009, INC-015 e autorização do INC-011.
 - **Critérios de aceite:** somente carteiras pertencentes ao usuário podem ser selecionadas; valores, fontes e instante da fotografia ficam visíveis; a simulação não altera a carteira.
@@ -312,7 +312,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-025 — Visão por classe na Carteira privada
 
-- **Status:** implementado e validado localmente em 05/12/2026; sem merge, push ou deploy.
+- **Status:** integrado à `main` no PR #32 em 05/12/2026; a demonstração pública não oferece carteira persistente.
 - **Objetivo:** conferir na carteira selecionada as posições, metas, valores e datas que formam cada subtotal usado no simulador.
 - **Critérios de aceite:** a Carteira e o simulador consomem a mesma fotografia autenticada; valores de posição, classe e total vêm do backend; classes vazias valem zero, avaliações incompletas identificam o ativo sem cotação; atualização e troca de carteira descartam a fotografia anterior.
 - **Verificações:** dois ativos de 0,5 unidade com cotação de R$ 0,01 valem R$ 0,01 cada, classe e total de R$ 0,02 nos dois fluxos; classe vazia, cotação ausente, atualização e isolamento.
