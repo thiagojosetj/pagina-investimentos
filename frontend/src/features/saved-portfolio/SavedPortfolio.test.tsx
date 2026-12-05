@@ -159,6 +159,7 @@ afterEach(() => {
 
 describe('SavedPortfolio', () => {
   it('opens the requested missing quote by asset ID after validating the selected portfolio', async () => {
+    const user = userEvent.setup()
     const first = examplePortfolio()
     const second = {
       ...examplePortfolio(),
@@ -211,6 +212,14 @@ describe('SavedPortfolio', () => {
           path.includes('/quotes') && options?.method === 'POST',
       ),
     ).toBe(false)
+    await user.click(
+      screen.getByRole('button', { name: 'Ocultar formulário de cotação' }),
+    )
+    await user.click(screen.getByRole('button', { name: /Carteira fictícia/ }))
+    await user.click(screen.getByRole('button', { name: /Outra carteira/ }))
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
   })
 
   it('hides previous portfolio data if the quote request loses its session', async () => {

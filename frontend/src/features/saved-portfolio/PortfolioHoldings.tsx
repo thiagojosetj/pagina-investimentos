@@ -42,6 +42,7 @@ interface Props {
     portfolioId: string
     assetId: string
   } | null
+  onQuoteRequestHandled?: (version: number) => void
 }
 
 interface Positions {
@@ -113,6 +114,7 @@ export function PortfolioHoldings({
   onPortfolioUnavailable,
   verifyPortfolioAccess,
   quoteRequest,
+  onQuoteRequestHandled,
 }: Props) {
   const [loaded, setLoaded] = useState<Positions | null>(null)
   const [historyRevision, setHistoryRevision] = useState(0)
@@ -458,8 +460,9 @@ export function PortfolioHoldings({
     )
       return
     handledQuoteRequest.current = quoteRequest.version
+    onQuoteRequestHandled?.(quoteRequest.version)
     openRequestedQuote(quoteRequest.assetId)
-  }, [quoteRequest, portfolioId, current, pending])
+  }, [quoteRequest, portfolioId, current, pending, onQuoteRequestHandled])
 
   const { asset, purchase, quote } = draft
   const movementType = purchase.movementType

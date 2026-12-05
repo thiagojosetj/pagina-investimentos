@@ -95,6 +95,8 @@ export function SavedPortfolio({
   const [holdingsDrafts, setHoldingsDrafts] = useState(
     () => new Map<string, HoldingsDraft>(),
   )
+  const [activeQuoteRequest, setActiveQuoteRequest] =
+    useState<typeof quoteRequest>(null)
   const [name, setName] = useState('')
   const [dirty, setDirty] = useState(false)
   const [operationPending, setOperationPending] = useState(true)
@@ -130,6 +132,7 @@ export function SavedPortfolio({
   }
 
   function clearPrivateState() {
+    setActiveQuoteRequest(null)
     portfolioCheck.current?.controller.abort()
     portfolioCheck.current = null
     setPortfolioCheckPending(false)
@@ -430,38 +433,41 @@ export function SavedPortfolio({
     if (returning && canRecheckSession) setSessionCheckQueued(true)
   }, [active, canRecheckSession])
 
-  const openRequestedQuote = useEffectEvent((portfolioId: string) => {
-    setSessionCheckQueued(false)
-    clearPrivateState()
-    setSession(null)
-    setVerifyingSession(true)
-    void operation(async (signal) => {
-      try {
-        const { session: current, portfolios: values } =
-          await readWalletSnapshot(signal, true)
-        if (signal.aborted) return
-        setSession(current)
-        if (!current.authenticated || !current.walletAvailable) return
-        setPortfolios(values)
-        setWalletLoaded(true)
-        const requested = values.find(({ id }) => id === portfolioId)
-        selectPortfolio(requested ?? null)
-        if (!requested)
-          throw new WalletApiError(
-            404,
-            'Carteira não disponível para esta sessão.',
-          )
-      } finally {
-        if (!signal.aborted) setVerifyingSession(false)
-      }
-    })
-  })
+  const openRequestedQuote = useEffectEvent(
+    (request: NonNullable<typeof quoteRequest>) => {
+      setSessionCheckQueued(false)
+      clearPrivateState()
+      setSession(null)
+      setVerifyingSession(true)
+      void operation(async (signal) => {
+        try {
+          const { session: current, portfolios: values } =
+            await readWalletSnapshot(signal, true)
+          if (signal.aborted) return
+          setSession(current)
+          if (!current.authenticated || !current.walletAvailable) return
+          setPortfolios(values)
+          setWalletLoaded(true)
+          const requested = values.find(({ id }) => id === request.portfolioId)
+          selectPortfolio(requested ?? null)
+          if (!requested)
+            throw new WalletApiError(
+              404,
+              'Carteira não disponível para esta sessão.',
+            )
+          setActiveQuoteRequest(request)
+        } finally {
+          if (!signal.aborted) setVerifyingSession(false)
+        }
+      })
+    },
+  )
 
   useEffect(() => {
     if (!active || !quoteRequest) return
     if (handledQuoteRequest.current === quoteRequest.version) return
     handledQuoteRequest.current = quoteRequest.version
-    openRequestedQuote(quoteRequest.portfolioId)
+    openRequestedQuote(quoteRequest)
   }, [active, quoteRequest])
 
   useEffect(() => {
@@ -717,6 +723,7 @@ export function SavedPortfolio({
                     onClick={() => {
                       if (selected?.id === portfolio.id || !mayDiscardDraft())
                         return
+                      setActiveQuoteRequest(null)
                       selectPortfolio(portfolio)
                       setError(null)
                       setNotice('')
@@ -964,7 +971,12 @@ export function SavedPortfolio({
               onSessionExpired={expireSession}
               onPortfolioUnavailable={removeUnavailablePortfolio}
               verifyPortfolioAccess={verifyPortfolioAccess}
-              quoteRequest={quoteRequest}
+              quoteRequest={activeQuoteRequest}
+              onQuoteRequestHandled={(version) =>
+                setActiveQuoteRequest((current) =>
+                  current?.version === version ? null : current,
+                )
+              }
               updateDraft={(update) =>
                 setHoldingsDrafts((current) =>
                   new Map(current).set(
