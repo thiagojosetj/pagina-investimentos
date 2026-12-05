@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { FormEvent } from 'react'
 import { simulateContribution } from './api'
 import {
@@ -327,9 +334,11 @@ function SimulationResult({
 export function ContributionSimulator({
   initialPreset,
   active = true,
+  portfolioRequest,
 }: {
   initialPreset?: SimulationDraftPreset
   active?: boolean
+  portfolioRequest?: { version: number; portfolioId: string } | null
 }) {
   const [allocations, setAllocations] = useState<DraftAllocation[]>(() =>
     (initialPreset?.allocations ?? INITIAL_ALLOCATIONS).map((allocation) => ({
@@ -358,6 +367,7 @@ export function ContributionSimulator({
   )
   const [selectedPortfolioId, setSelectedPortfolioId] = useState('')
   const walletRequest = useRef<AbortController | null>(null)
+  const handledPortfolioRequest = useRef<number | null>(null)
   const manualDraft = useRef<{
     allocations: DraftAllocation[]
     contribution: string
@@ -403,6 +413,17 @@ export function ContributionSimulator({
     })
     return () => window.cancelAnimationFrame(frame)
   }, [active, walletMode, snapshot])
+
+  const openRequestedPortfolio = useEffectEvent((portfolioId: string) => {
+    void enterWalletMode(portfolioId)
+  })
+
+  useEffect(() => {
+    if (!active || !portfolioRequest) return
+    if (handledPortfolioRequest.current === portfolioRequest.version) return
+    handledPortfolioRequest.current = portfolioRequest.version
+    openRequestedPortfolio(portfolioRequest.portfolioId)
+  }, [active, portfolioRequest])
 
   useLayoutEffect(() => {
     const classId = pendingFocusClassId.current
@@ -523,8 +544,15 @@ export function ContributionSimulator({
     }
   }
 
-  async function enterWalletMode() {
+  async function enterWalletMode(requestedPortfolioId?: string) {
     walletRequest.current?.abort()
+    if (requestedPortfolioId && walletMode) {
+      invalidateSimulation()
+      setSnapshot(null)
+      setAllocations([])
+      setSelectedPortfolioId('')
+      setWalletPortfolios([])
+    }
     const controller = new AbortController()
     walletRequest.current = controller
     setWalletLoading(true)
@@ -536,11 +564,19 @@ export function ContributionSimulator({
       }
       const portfolios = await readPortfolios(controller.signal)
       if (walletRequest.current !== controller) return
-      manualDraft.current = {
-        allocations: allocations.map((allocation) => ({ ...allocation })),
-        contribution,
-        includeSales,
-        isDemoPreset,
+      if (
+        requestedPortfolioId &&
+        !portfolios.some(({ id }) => id === requestedPortfolioId)
+      ) {
+        throw new Error('Carteira não disponível para esta sessão.')
+      }
+      if (!manualDraft.current) {
+        manualDraft.current = {
+          allocations: allocations.map((allocation) => ({ ...allocation })),
+          contribution,
+          includeSales,
+          isDemoPreset,
+        }
       }
       invalidateSimulation()
       setWalletPortfolios(portfolios)
@@ -548,6 +584,7 @@ export function ContributionSimulator({
       setSnapshot(null)
       setSelectedPortfolioId('')
       setIsDemoPreset(false)
+      if (requestedPortfolioId) void loadWalletSnapshot(requestedPortfolioId)
     } catch (failure) {
       if (walletRequest.current === controller) {
         setWalletError(

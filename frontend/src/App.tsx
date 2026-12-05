@@ -115,6 +115,10 @@ function App() {
     version: number
     categoryId: string
   } | null>(null)
+  const [portfolioRequest, setPortfolioRequest] = useState<{
+    version: number
+    portfolioId: string
+  } | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const previousView = useRef(activeView)
 
@@ -162,6 +166,7 @@ function App() {
   }
 
   function useDemoPortfolio() {
+    setPortfolioRequest(null)
     setDemoTransfer((current) => ({
       version: (current?.version ?? 0) + 1,
       preset: createDemoSimulationPreset(),
@@ -175,6 +180,14 @@ function App() {
       categoryId,
     }))
     openView('assets')
+  }
+
+  function simulateSavedPortfolio(portfolioId: string) {
+    setPortfolioRequest((current) => ({
+      version: (current?.version ?? 0) + 1,
+      portfolioId,
+    }))
+    openView('simulator')
   }
 
   return (
@@ -288,6 +301,7 @@ function App() {
             key={demoTransfer?.version ?? 0}
             initialPreset={demoTransfer?.preset}
             active={activeView === 'simulator'}
+            portfolioRequest={portfolioRequest}
           />
         </div>
         <div className="app-view" hidden={activeView !== 'wallet'}>
@@ -297,7 +311,12 @@ function App() {
               Carteira.
             </p>
           )}
-          {walletVisited && <SavedPortfolio active={activeView === 'wallet'} />}
+          {walletVisited && (
+            <SavedPortfolio
+              active={activeView === 'wallet'}
+              onOpenSimulator={simulateSavedPortfolio}
+            />
+          )}
         </div>
       </main>
 
