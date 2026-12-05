@@ -156,6 +156,26 @@ export function PortfolioHoldings({
       : null
   }
 
+  function quoteActionLabel(
+    assetId: string,
+    name: string,
+    code: string | null,
+    className: string,
+    missingQuote: boolean,
+  ) {
+    const details = positionDetails.find(
+      ({ position }) => position.assetId === assetId,
+    )
+    const optionLabel =
+      details?.optionLabel ??
+      `${name}${code ? ` · ${code}` : ''} · ${className}`
+    const id = details
+      ? reference(details.collisionKey, assetId)
+      : `Referência ${assetId}`
+    const action = missingQuote ? 'Lançar cotação para' : 'Atualizar cotação de'
+    return `${action} ${optionLabel}${id ? ` · ${id}` : ''}`
+  }
+
   function loadPositions() {
     const classSnapshotVersion = latestClassSnapshotVersion.current
     reading.current?.abort()
@@ -979,12 +999,16 @@ export function PortfolioHoldings({
                                   {' · Possível defasagem.'}
                                 </small>
                               )}
-                              {position.missingQuote && (
+                              {(position.missingQuote ||
+                                (position.quotedAt !== null &&
+                                  /[1-9]/.test(position.quantity))) && (
                                 <>
-                                  <small className="wallet-error">
-                                    Lance uma cotação para {position.name} antes
-                                    de usar esta avaliação.
-                                  </small>
+                                  {position.missingQuote && (
+                                    <small className="wallet-error">
+                                      Lance uma cotação para {position.name}{' '}
+                                      antes de usar esta avaliação.
+                                    </small>
+                                  )}
                                   <button
                                     type="button"
                                     disabled={
@@ -1001,7 +1025,13 @@ export function PortfolioHoldings({
                                       openQuoteFor(position.assetId)
                                     }
                                   >
-                                    Lançar cotação para {position.name}
+                                    {quoteActionLabel(
+                                      position.assetId,
+                                      position.name,
+                                      position.code,
+                                      item.name,
+                                      position.missingQuote,
+                                    )}
                                   </button>
                                 </>
                               )}
