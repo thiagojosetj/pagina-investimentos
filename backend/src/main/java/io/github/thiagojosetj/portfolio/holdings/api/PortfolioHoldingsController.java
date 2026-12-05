@@ -19,8 +19,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -116,6 +118,26 @@ public class PortfolioHoldingsController {
           "BRL");
     }
   }
+
+  @GetMapping("/assets/{assetId}/quotes")
+  public QuotePageResponse findQuotes(
+      @AuthenticationPrincipal SessionPrincipal user,
+      @PathVariable UUID portfolioId,
+      @PathVariable UUID assetId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    if (page < 0 || page > 100000 || size < 1 || size > 100)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paginação inválida.");
+    var result = service.findQuotes(user.userId(), portfolioId, assetId, page, size);
+    return new QuotePageResponse(
+        result.quotes().stream().map(QuoteResponse::from).toList(),
+        result.page(),
+        result.size(),
+        result.hasMore());
+  }
+
+  public record QuotePageResponse(
+      List<QuoteResponse> quotes, int page, int size, boolean hasMore) {}
 
   @GetMapping("/positions")
   public PositionListResponse findPositions(

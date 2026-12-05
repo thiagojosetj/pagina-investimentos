@@ -268,6 +268,40 @@ public class PortfolioHoldingsRepository {
             .plusNanos(row.getInt("received_at_nanos")));
   }
 
+  public boolean ownedAssetExists(UUID owner, UUID portfolio, UUID asset) {
+    return jdbc.sql(
+            """
+        SELECT a.id FROM portfolio_asset a JOIN portfolio p ON p.id = a.portfolio_id
+        WHERE p.owner_user_id = :owner AND p.id = :portfolio AND a.id = :asset
+        """)
+        .param("owner", owner)
+        .param("portfolio", portfolio)
+        .param("asset", asset)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
+  public List<QuoteView> quotePage(UUID owner, UUID portfolio, UUID asset, int page, int size) {
+    return jdbc.sql(
+            """
+        SELECT q.id AS quote_id, q.unit_price, q.quoted_at, q.quoted_at_nanos,
+               q.received_at, q.received_at_nanos
+        FROM portfolio_quote q JOIN portfolio p ON p.id = q.portfolio_id
+        WHERE p.owner_user_id = :owner AND p.id = :portfolio AND q.asset_id = :asset
+        ORDER BY q.quoted_at DESC, q.quoted_at_nanos DESC,
+                 q.received_at DESC, q.received_at_nanos DESC, q.quote_order DESC
+        LIMIT :limit OFFSET :offset
+        """)
+        .param("owner", owner)
+        .param("portfolio", portfolio)
+        .param("asset", asset)
+        .param("limit", size + 1)
+        .param("offset", page * size)
+        .query((row, index) -> quote(row, asset))
+        .list();
+  }
+
   public List<Optional<PositionView>> findOwnedPositionRows(UUID owner, UUID portfolio) {
     // Keep the portfolio row on an empty asset list.
     return jdbc.sql(

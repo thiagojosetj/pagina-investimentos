@@ -178,6 +178,16 @@ public class PortfolioHoldingsService {
     return new QuoteResult(created, persisted);
   }
 
+  public record QuotePage(List<QuoteView> quotes, int page, int size, boolean hasMore) {}
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public QuotePage findQuotes(UUID owner, UUID portfolio, UUID asset, int page, int size) {
+    if (!repository.ownedAssetExists(owner, portfolio, asset))
+      throw new PortfolioNotFoundException();
+    var rows = repository.quotePage(owner, portfolio, asset, page, size);
+    return new QuotePage(rows.stream().limit(size).toList(), page, size, rows.size() > size);
+  }
+
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<PositionView> findPositions(UUID owner, UUID portfolio) {
     var rows = repository.findOwnedPositionRows(owner, portfolio);

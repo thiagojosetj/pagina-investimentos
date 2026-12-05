@@ -365,6 +365,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+.wallet-quote-history {
+  margin-top: 16px;
+}
+.wallet-quote-history ol {
+  padding-left: 24px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-quote-history ol li {
+  margin-block: 8px;
+}
+.wallet-quote-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 .wallet-error {
   color: var(--red);
   background: var(--red-soft);

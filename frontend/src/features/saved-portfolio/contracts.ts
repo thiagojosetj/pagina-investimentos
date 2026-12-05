@@ -108,6 +108,13 @@ export interface RecordedQuote extends QuoteRequest {
   currency: 'BRL'
 }
 
+export interface QuoteHistoryPage {
+  quotes: RecordedQuote[]
+  page: number
+  size: number
+  hasMore: boolean
+}
+
 export interface PortfolioPosition extends HoldingAsset {
   assetId: string
   quantity: string

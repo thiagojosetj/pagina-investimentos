@@ -175,6 +175,16 @@ function server(initial: PortfolioPosition[] = [position]) {
     positions = [{ ...position, latestQuote: quote, marketValue: '50.62' }]
     return Response.json(quote, { status: 201 })
   })
+  const quoteHistoryRequest = vi.fn(async (_options: RequestInit) =>
+    Response.json({
+      quotes: positions.flatMap((item) =>
+        item.latestQuote ? [item.latestQuote] : [],
+      ),
+      page: 0,
+      size: 20,
+      hasMore: false,
+    }),
+  )
   const saleRequest = vi.fn(async (_options: RequestInit) => {
     positions = [
       {
@@ -190,6 +200,8 @@ function server(initial: PortfolioPosition[] = [position]) {
     )
   })
   vi.stubGlobal('fetch', async (path: string, options: RequestInit = {}) => {
+    if (path.startsWith(`${base}/assets/${assetId}/quotes?`))
+      return quoteHistoryRequest(options)
     switch (path) {
       case '/api/v1/session':
         return Response.json({
@@ -251,6 +263,7 @@ function server(initial: PortfolioPosition[] = [position]) {
     purchaseRequest,
     saleRequest,
     quoteRequest,
+    quoteHistoryRequest,
     setPositions: (value: typeof initial) => {
       positions = value
     },
@@ -419,6 +432,14 @@ describe('PortfolioHoldings', () => {
       name: 'Valor por classe',
     })
     fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Ver cotações de Ativo sintético · EXEMPLO · Classe B',
+      }),
+    )
+    expect(
+      await screen.findByText('Nenhuma cotação registrada para este ativo.'),
+    ).toBeVisible()
+    fireEvent.click(
       await within(overview).findByRole('button', {
         name: `Lançar cotação para ${position.name}`,
       }),
@@ -436,6 +457,13 @@ describe('PortfolioHoldings', () => {
     )
     expect(overview).not.toHaveTextContent('Avaliação incompleta')
     expect(api.quoteRequest).toHaveBeenCalledOnce()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Ver cotações de Ativo sintético · EXEMPLO · Classe B',
+      }),
+    )
+    expect(await screen.findByText(/Fonte: manual · Referência/)).toBeVisible()
+    expect(api.quoteHistoryRequest).toHaveBeenCalledTimes(2)
   })
 
   it('waits for a selectable position before offering the quote shortcut', async () => {
@@ -888,6 +916,11 @@ describe('PortfolioHoldings', () => {
       expect(reference).toBeVisible()
       expect(
         within(reference.closest('li')!).getByText('Classe B'),
+      ).toBeVisible()
+      expect(
+        within(reference.closest('li')!).getByRole('button', {
+          name: `Ver cotações de Ativo sintético · Classe B · Referência ${asset.assetId}`,
+        }),
       ).toBeVisible()
     }
   })

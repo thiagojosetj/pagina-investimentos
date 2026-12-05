@@ -225,6 +225,13 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 - **Verificações:** precisão, sessão e CSRF, API, PostgreSQL com concorrência, isolamento entre usuários e fluxo de interface. Os resultados locais estão no [status do projeto](PROJECT_STATUS.md#inc-015--cotação-manual-e-valor-estimado-por-posição).
 - **Definition of Done:** usuário registra e recupera a cotação e a estimativa por posição. Dashboard e integração com o simulador seguem em INC-017 e INC-024.
 
+### INC-015A — Histórico privado de cotações manuais
+
+- **Status:** implementação local em validação.
+- **Objetivo:** conferir após recarga preço, fonte, referência e recebimento das cotações do ativo.
+- **Critérios de aceite:** páginas de 20 registros por padrão (máximo 100), propriedade de carteira e ativo, ordem da cotação vigente (referência, recebimento e sequência persistida), mais recente primeiro; troca de carteira e nova cotação atualizam a tela.
+- **Verificações:** endpoint privado, PostgreSQL, interface com vazio, erro, retry, homônimos e paginação.
+
 ## Fase 4 — Acompanhamento da carteira
 
 Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-MVP ainda precisa ser ratificada.

@@ -549,6 +549,43 @@ class PortfolioHoldingsServiceIntegrationTest {
   }
 
   @Test
+  void quoteHistoryPagesInLatestQuoteOrderAndHidesForeignAssets() {
+    var f = fixture();
+    var other = fixture();
+    var older =
+        service.recordQuote(
+            f.owner(), f.portfolio(), f.asset(), "older-page", "10", "2026-11-29T17:00:00Z");
+    var recent =
+        service.recordQuote(
+            f.owner(),
+            f.portfolio(),
+            f.asset(),
+            "recent-page",
+            "20",
+            "2026-11-29T18:00:00.000000001Z");
+    var tied =
+        service.recordQuote(
+            f.owner(),
+            f.portfolio(),
+            f.asset(),
+            "tied-page",
+            "30",
+            "2026-11-29T18:00:00.000000001Z");
+    var first = service.findQuotes(f.owner(), f.portfolio(), f.asset(), 0, 2);
+    var second = service.findQuotes(f.owner(), f.portfolio(), f.asset(), 1, 2);
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().latestQuote())
+        .isEqualTo(first.quotes().getFirst());
+    assertThat(first.quotes()).containsExactly(tied.quote(), recent.quote());
+    assertThat(first.hasMore()).isTrue();
+    assertThat(second.quotes()).containsExactly(older.quote());
+    assertThat(second.hasMore()).isFalse();
+    assertThatThrownBy(() -> service.findQuotes(other.owner(), f.portfolio(), f.asset(), 0, 20))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(() -> service.findQuotes(f.owner(), f.portfolio(), other.asset(), 0, 20))
+        .isInstanceOf(PortfolioNotFoundException.class);
+  }
+
+  @Test
   void rejectsCrossPortfolioAndCrossOwnerQuoteWrites() {
     var f = fixture();
     var foreign = fixture();

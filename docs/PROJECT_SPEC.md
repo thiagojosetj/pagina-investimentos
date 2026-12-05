@@ -91,6 +91,8 @@ Quando o total avaliado é positivo, a participação atual de cada classe é `v
 
 O usuário escolhe a carteira explicitamente, pode atualizar a fotografia e vê a possível defasagem das cotações manuais. O aporte usa o motor existente por classe, sem gravar resultado ou alterar carteira. O modo manual preserva o rascunho anterior. Ao sair do simulador, os dados privados da fotografia são removidos da tela. Classes históricas com nome acima de 60 caracteres e totais acima do limite monetário do POST atual precisam de correção na Carteira; a interface aponta a classe sem truncar nomes ou valores.
 
+O histórico de cotações da Carteira lista fatos manuais imutáveis por ativo, em páginas de 20 (máximo 100), com preço BRL, instante de referência e instante de recebimento. A ordem é a mesma da escolha da cotação vigente: referência, recebimento e sequência persistida, todos decrescentes. Registrar uma cotação ou recarregar posições reinicia a página visível; mudar de carteira remove os dados anteriores da tela.
+
 ## 4. Fora do MVP
 
 - Integração automática com B3, bancos, corretoras ou Open Finance.
