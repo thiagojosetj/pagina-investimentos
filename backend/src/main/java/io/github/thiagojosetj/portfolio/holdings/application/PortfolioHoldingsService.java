@@ -156,6 +156,16 @@ public class PortfolioHoldingsService {
     return position;
   }
 
+  public record MovementPage(List<Movement> movements, int page, int size, boolean hasMore) {}
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public MovementPage findMovements(UUID owner, UUID portfolio, UUID asset, int page, int size) {
+    if (!repository.ownedAssetExists(owner, portfolio, asset))
+      throw new PortfolioNotFoundException();
+    var rows = repository.movementPage(owner, portfolio, asset, page, size);
+    return new MovementPage(rows.stream().limit(size).toList(), page, size, rows.size() > size);
+  }
+
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public QuoteResult recordQuote(
       UUID owner, UUID portfolio, UUID asset, String key, String price, String quotedAt) {

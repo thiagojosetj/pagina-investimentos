@@ -16,6 +16,7 @@ import {
 } from './api'
 import { emptyHoldingsDraft, purchaseRequest } from './contracts'
 import { QuoteHistory } from './QuoteHistory'
+import { MovementHistory } from './MovementHistory'
 import type {
   HoldingsDraft,
   PortfolioPosition,
@@ -108,7 +109,7 @@ export function PortfolioHoldings({
   verifyPortfolioAccess,
 }: Props) {
   const [loaded, setLoaded] = useState<Positions | null>(null)
-  const [quoteHistoryRevision, setQuoteHistoryRevision] = useState(0)
+  const [historyRevision, setHistoryRevision] = useState(0)
   const [classSnapshot, setClassSnapshot] = useState<ClassSnapshotState | null>(
     null,
   )
@@ -197,7 +198,7 @@ export function PortfolioHoldings({
   }
 
   function reloadPositions() {
-    setQuoteHistoryRevision((value) => value + 1)
+    setHistoryRevision((value) => value + 1)
     setLoaded((previous) => ({
       portfolioId,
       classSnapshotVersion:
@@ -1070,7 +1071,14 @@ export function PortfolioHoldings({
                       </p>
                     )}
                     <QuoteHistory
-                      key={`${portfolioId}-${position.assetId}-${quoteHistoryRevision}`}
+                      key={`quote-${portfolioId}-${position.assetId}-${historyRevision}`}
+                      portfolioId={portfolioId}
+                      assetId={position.assetId}
+                      name={id ? `${optionLabel} · ${id}` : optionLabel}
+                      onSessionExpired={onSessionExpired}
+                    />
+                    <MovementHistory
+                      key={`movement-${portfolioId}-${position.assetId}-${historyRevision}`}
                       portfolioId={portfolioId}
                       assetId={position.assetId}
                       name={id ? `${optionLabel} · ${id}` : optionLabel}
