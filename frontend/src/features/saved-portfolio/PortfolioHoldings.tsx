@@ -15,6 +15,7 @@ import {
   WalletApiError,
 } from './api'
 import { emptyHoldingsDraft, purchaseRequest } from './contracts'
+import { MovementHistory } from './MovementHistory'
 import type {
   HoldingsDraft,
   PortfolioPosition,
@@ -103,6 +104,7 @@ export function PortfolioHoldings({
   verifyPortfolioAccess,
 }: Props) {
   const [loaded, setLoaded] = useState<Positions | null>(null)
+  const [historyRevision, setHistoryRevision] = useState(0)
   const [classSnapshot, setClassSnapshot] = useState<ClassSnapshotState | null>(
     null,
   )
@@ -191,6 +193,7 @@ export function PortfolioHoldings({
   }
 
   function reloadPositions() {
+    setHistoryRevision((value) => value + 1)
     setLoaded((previous) => ({
       portfolioId,
       classSnapshotVersion:
@@ -1000,7 +1003,7 @@ export function PortfolioHoldings({
         {positions.length > 0 && (
           <ul className="wallet-position-list">
             {positionDetails.map(
-              ({ position, name, className, collisionKey }) => {
+              ({ position, name, className, optionLabel, collisionKey }) => {
                 const id = reference(collisionKey, position.assetId)
                 return (
                   <li key={position.assetId}>
@@ -1050,6 +1053,13 @@ export function PortfolioHoldings({
                         {' · Possível defasagem.'}
                       </p>
                     )}
+                    <MovementHistory
+                      key={`${portfolioId}-${position.assetId}-${historyRevision}`}
+                      portfolioId={portfolioId}
+                      assetId={position.assetId}
+                      name={id ? `${optionLabel} · ${id}` : optionLabel}
+                      onSessionExpired={onSessionExpired}
+                    />
                   </li>
                 )
               },

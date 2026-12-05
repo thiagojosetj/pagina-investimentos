@@ -227,6 +227,8 @@ Na fundação atual, o schema admite identidades, carteiras, classes e metas. As
 
 As posições serão reconstruídas ordenando movimentações por data/hora e identificador estável; nenhuma tabela `position` será criada inicialmente. A venda não poderá exceder a quantidade disponível. Correções deverão preservar auditoria e provocar nova reconstrução; caches ou snapshots só serão considerados quando a medição justificar.
 
+O histórico privado por ativo mostra somente fatos persistidos, em páginas de 20 registros por padrão (máximo 100), ordenados por data da operação, instante de criação e sequência persistida. O valor bruto da compra inclui taxa e o da venda representa receita bruta antes da taxa. Resultados de venda históricos não são exibidos: um lançamento retroativo pode alterar o custo anterior e o resultado derivado. A navegação por páginas deve ser reiniciada após nova movimentação.
+
 ### Precisão proposta no PostgreSQL
 
 - dinheiro consolidado: `NUMERIC(19,2)`;

@@ -115,6 +115,25 @@ export interface PortfolioPosition extends HoldingAsset {
   marketValue: string | null
 }
 
+export interface PortfolioMovement {
+  id: string
+  assetId: string
+  type: 'PURCHASE' | 'SALE'
+  tradeDate: string
+  quantity: string
+  unitPrice: string
+  fee: string
+  grossAmount: string
+  createdAt: string
+}
+
+export interface PortfolioMovementPage {
+  movements: PortfolioMovement[]
+  page: number
+  size: number
+  hasMore: boolean
+}
+
 export interface HoldingsDraft {
   asset: Omit<CreateAssetRequest, 'code'> & {
     code: string

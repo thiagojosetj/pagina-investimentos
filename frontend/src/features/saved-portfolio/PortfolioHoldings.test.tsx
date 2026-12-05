@@ -855,6 +855,11 @@ describe('PortfolioHoldings', () => {
       expect(
         within(reference.closest('li')!).getByText('Classe B'),
       ).toBeVisible()
+      expect(
+        within(reference.closest('li')!).getByRole('button', {
+          name: `Ver movimentações de Ativo sintético · Classe B · Referência ${asset.assetId}`,
+        }),
+      ).toBeVisible()
     }
   })
 
