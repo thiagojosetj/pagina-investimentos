@@ -106,6 +106,8 @@ function server(initial: Portfolio[] = [], authenticated = false) {
           displayOrder: target.displayOrder,
           targetPercentage: target.targetPercentage,
           currentAmount: '0.00',
+          currentPercentage: null,
+          deviationPercentagePoints: null,
           complete: true,
           positions: [],
         })),
@@ -1614,6 +1616,9 @@ describe('private holdings lifecycle', () => {
         displayOrder: target.displayOrder,
         targetPercentage: target.targetPercentage,
         currentAmount: index === 0 ? '0.01' : '0.00',
+        currentPercentage: index === 0 ? '100.0000' : '0.0000',
+        deviationPercentagePoints:
+          index === 0 ? '60.0000' : `-${target.targetPercentage}`,
         complete: true,
         positions:
           index === 0

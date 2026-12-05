@@ -233,6 +233,12 @@ function isDecimal(value: unknown, maxScale: number): boolean {
   return match !== null && (match[1]?.length ?? 0) <= maxScale
 }
 
+function isSignedDecimal(value: unknown, maxScale: number): boolean {
+  if (typeof value !== 'string') return false
+  const match = /^-?[0-9]+(?:\.([0-9]+))?$/.exec(value)
+  return match !== null && (match[1]?.length ?? 0) <= maxScale
+}
+
 function isUtcTimestamp(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -443,6 +449,10 @@ export async function readSimulationSnapshot(
         Number.isInteger(item.displayOrder) &&
         isDecimal(item.targetPercentage, 4) &&
         (item.currentAmount === null || isDecimal(item.currentAmount, 2)) &&
+        (item.currentPercentage === null ||
+          isDecimal(item.currentPercentage, 4)) &&
+        (item.deviationPercentagePoints === null ||
+          isSignedDecimal(item.deviationPercentagePoints, 4)) &&
         typeof item.complete === 'boolean' &&
         Array.isArray(item.positions) &&
         item.positions.every(

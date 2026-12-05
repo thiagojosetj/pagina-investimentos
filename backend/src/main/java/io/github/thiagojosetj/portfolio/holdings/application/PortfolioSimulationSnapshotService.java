@@ -3,6 +3,7 @@ package io.github.thiagojosetj.portfolio.holdings.application;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PositionView;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioManagementService;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -55,6 +56,8 @@ public class PortfolioSimulationSnapshotService {
                       target.displayOrder(),
                       target.targetPercentage().toPlainString(),
                       amount,
+                      null,
+                      null,
                       complete,
                       items);
                 })
@@ -65,8 +68,30 @@ public class PortfolioSimulationSnapshotService {
                 .map(ClassValue::currentAmount)
                 .reduce(new BigDecimal("0.00"), BigDecimal::add)
             : null;
+    List<ClassValue> comparedClasses =
+        total == null || total.signum() == 0
+            ? classes
+            : classes.stream()
+                .map(
+                    item -> {
+                      BigDecimal currentPercentage =
+                          item.currentAmount()
+                              .multiply(new BigDecimal("100"))
+                              .divide(total, 4, RoundingMode.HALF_EVEN);
+                      return new ClassValue(
+                          item.classId(),
+                          item.name(),
+                          item.displayOrder(),
+                          item.targetPercentage(),
+                          item.currentAmount(),
+                          currentPercentage,
+                          currentPercentage.subtract(new BigDecimal(item.targetPercentage())),
+                          item.complete(),
+                          item.positions());
+                    })
+                .toList();
     return new Snapshot(
-        portfolio.id(), portfolio.name(), portfolio.version(), capturedAt, total, classes);
+        portfolio.id(), portfolio.name(), portfolio.version(), capturedAt, total, comparedClasses);
   }
 
   private static PositionValue positionValue(PositionView position) {
@@ -99,6 +124,8 @@ public class PortfolioSimulationSnapshotService {
       int displayOrder,
       String targetPercentage,
       BigDecimal currentAmount,
+      BigDecimal currentPercentage,
+      BigDecimal deviationPercentagePoints,
       boolean complete,
       List<PositionValue> positions) {}
 

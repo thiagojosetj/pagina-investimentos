@@ -33,6 +33,8 @@ const firstSnapshot: PortfolioSimulationSnapshot = {
       displayOrder: 0,
       targetPercentage: '60.0000',
       currentAmount: '0.02',
+      currentPercentage: '100.0000',
+      deviationPercentagePoints: '40.0000',
       complete: true,
       positions: [
         {
@@ -63,6 +65,8 @@ const firstSnapshot: PortfolioSimulationSnapshot = {
       displayOrder: 1,
       targetPercentage: '40.0000',
       currentAmount: '0.00',
+      currentPercentage: '0.0000',
+      deviationPercentagePoints: '-40.0000',
       complete: true,
       positions: [],
     },

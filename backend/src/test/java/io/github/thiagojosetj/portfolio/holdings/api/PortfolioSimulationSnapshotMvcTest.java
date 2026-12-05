@@ -66,13 +66,23 @@ class PortfolioSimulationSnapshotMvcTest {
                 new BigDecimal("0.02"),
                 List.of(
                     new ClassValue(
-                        CLASS, "Ações", 0, "100.0000", new BigDecimal("0.02"), true, List.of()))));
+                        CLASS,
+                        "Ações",
+                        0,
+                        "100.0000",
+                        new BigDecimal("0.02"),
+                        new BigDecimal("100.0000"),
+                        new BigDecimal("0.0000"),
+                        true,
+                        List.of()))));
 
     mvc.perform(get(PATH).with(authentication(auth())))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.currency").value("BRL"))
         .andExpect(jsonPath("$.totalAmount").value("0.02"))
         .andExpect(jsonPath("$.classes[0].currentAmount").value("0.02"))
+        .andExpect(jsonPath("$.classes[0].currentPercentage").value("100.0000"))
+        .andExpect(jsonPath("$.classes[0].deviationPercentagePoints").value("0.0000"))
         .andExpect(jsonPath("$.classes[0].targetPercentage").value("100.0000"));
     verify(service).read(OWNER, PORTFOLIO);
   }
