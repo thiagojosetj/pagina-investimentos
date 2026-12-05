@@ -415,10 +415,17 @@ describe('SavedPortfolio', () => {
   it('hides the wallet while checking a visible tab and clears it after a logout elsewhere', async () => {
     const { fetchMock, state } = server([examplePortfolio()], true)
     const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    const addEventListener = vi.spyOn(document, 'addEventListener')
     const original = fetchMock.getMockImplementation()!
     let finishSession: (() => void) | undefined
     render(<SavedPortfolio />)
     await screen.findByRole('heading', { name: 'Metas de Carteira fictícia' })
+    await waitFor(() =>
+      expect(addEventListener).toHaveBeenCalledWith(
+        'visibilitychange',
+        expect.any(Function),
+      ),
+    )
 
     fetchMock.mockImplementation((path, options = {}) => {
       if (path !== '/api/v1/session') return original(path, options)
