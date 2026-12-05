@@ -218,23 +218,23 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-015 — Cotação manual e valor estimado por posição
 
-- **Status:** implementado localmente nesta versão.
+- **Status:** implementado, validado e integrado à `main` remota (PR #32).
 - **Objetivo:** registrar cotação manual em BRL por ativo e mostrar o valor estimado da posição na Carteira.
 - **Dependências:** INC-013 e INC-014.
 - **Critérios de aceite:** histórico imutável e idempotente, escolha da cotação por referência e recebimento, fonte `MANUAL`, possível defasagem visível e valor indisponível quando falta cotação.
 - **Verificações:** precisão, sessão e CSRF, API, PostgreSQL com concorrência, isolamento entre usuários e fluxo de interface. Os resultados locais estão no [status do projeto](PROJECT_STATUS.md#inc-015--cotação-manual-e-valor-estimado-por-posição).
-- **Definition of Done:** usuário registra e recupera a cotação e a estimativa por posição. Dashboard e integração com o simulador seguem em INC-017 e INC-024.
+- **Definition of Done:** usuário registra e recupera a cotação e a estimativa por posição. A visão por classe e a integração com o simulador foram entregues no INC-024 (PR #32); os indicadores adicionais seguem em INC-017.
 
 ### INC-014A — Histórico privado de movimentações por ativo
 
-- **Status:** implementação local em validação.
+- **Status:** implementado, validado e integrado à `main` remota (PR #35).
 - **Objetivo:** permitir conferir, após recarregar, os fatos imutáveis de compra e venda que formam cada posição.
 - **Critérios de aceite:** página privada de até 100 movimentos (20 por padrão), propriedade de carteira e ativo, ordem por data da operação, criação e sequência persistida; carteira trocada não conserva histórico na tela.
 - **Verificações:** fluxo de compra/venda, lançamento retroativo, carteira e ativo alheios, vazio, paginação, erro e teclado.
 
 ### INC-015A — Histórico privado de cotações manuais
 
-- **Status:** implementação local em validação.
+- **Status:** implementado, validado e integrado à `main` remota (PR #36).
 - **Objetivo:** conferir após recarga preço, fonte, referência e recebimento das cotações do ativo.
 - **Critérios de aceite:** páginas de 20 registros por padrão (máximo 100), propriedade de carteira e ativo, ordem da cotação vigente (referência, recebimento e sequência persistida), mais recente primeiro; troca de carteira e nova cotação atualizam a tela.
 - **Verificações:** endpoint privado, PostgreSQL, interface com vazio, erro, retry, homônimos e paginação.
