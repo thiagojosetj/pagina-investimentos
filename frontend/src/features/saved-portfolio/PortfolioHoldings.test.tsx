@@ -309,6 +309,90 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('offers a focused quote update for each positive quoted asset but not a zero position', async () => {
+    const api = server([
+      {
+        ...position,
+        assetId: 'asset-one',
+        name: 'Ativo igual',
+        code: null,
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+        latestQuote: { ...quote, assetId: 'asset-one' },
+        marketValue: '50.62',
+        unrealizedResult: '-32.38',
+      },
+      {
+        ...position,
+        assetId: 'asset-two',
+        name: 'Ativo igual',
+        code: null,
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+        latestQuote: { ...quote, assetId: 'asset-two' },
+        marketValue: '50.62',
+        unrealizedResult: '-32.38',
+      },
+      {
+        ...emptyPosition,
+        assetId: 'asset-zero',
+        name: 'Zerado',
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+        latestQuote: { ...quote, assetId: 'asset-zero' },
+        marketValue: '0.00',
+      },
+    ])
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            positions: [
+              ...roundedSnapshot.classes[0]!.positions.map((item) => ({
+                ...item,
+                name: 'Ativo igual',
+              })),
+              {
+                ...roundedSnapshot.classes[0]!.positions[0]!,
+                assetId: 'asset-zero',
+                name: 'Zerado',
+                quantity: '0',
+                marketValue: '0.00',
+                unrealizedResult: '0.00',
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    const firstUpdate = await within(overview).findByRole('button', {
+      name: 'Atualizar cotação de Ativo igual · Classe A · Referência asset-one',
+    })
+    await waitFor(() => expect(firstUpdate).toBeEnabled())
+    fireEvent.click(firstUpdate)
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('asset-one')
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    fireEvent.click(
+      within(overview).getByRole('button', {
+        name: 'Atualizar cotação de Ativo igual · Classe A · Referência asset-two',
+      }),
+    )
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('asset-two')
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(
+      within(overview).queryByRole('button', {
+        name: 'Atualizar cotação de Zerado',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
   it('shows the server rounded class subtotal, overall total and an empty class', async () => {
     const api = server([])
     api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
@@ -486,7 +570,7 @@ describe('PortfolioHoldings', () => {
     ).toBeVisible()
     fireEvent.click(
       await within(overview).findByRole('button', {
-        name: `Lançar cotação para ${position.name}`,
+        name: /^Lançar cotação para Ativo sintético/,
       }),
     )
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
@@ -509,6 +593,133 @@ describe('PortfolioHoldings', () => {
     )
     expect(await screen.findByText(/Fonte: manual · Referência/)).toBeVisible()
     expect(api.quoteHistoryRequest).toHaveBeenCalledTimes(2)
+  })
+
+  it('records a new quote from the shortcut and keeps the earlier quote in history', async () => {
+    const quotedHolding = {
+      ...position,
+      latestQuote: quote,
+      marketValue: '50.62',
+      unrealizedResult: '-32.38',
+    }
+    const api = server([quotedHolding])
+    const snapshotPosition = {
+      ...roundedSnapshot.classes[0]!.positions[0]!,
+      assetId,
+      name: position.name,
+      code: position.code,
+      quantity: position.quantity,
+      marketValue: '50.62',
+      unrealizedResult: '-32.38',
+      quotedAt: quote.quotedAt,
+    }
+    const firstClass = {
+      ...roundedSnapshot.classes[0]!,
+      currentAmount: '50.62',
+      unrealizedResult: '-32.38',
+      positions: [snapshotPosition],
+    }
+    const firstSnapshot = {
+      ...roundedSnapshot,
+      totalAmount: '50.62',
+      totalUnrealizedResult: '-32.38',
+      classes: [firstClass, roundedSnapshot.classes[1]!],
+    }
+    const nextQuote = {
+      ...quote,
+      id: 'next-quote',
+      unitPrice: '12.00000000',
+      quotedAt: '2026-11-11T18:00:00Z',
+      receivedAt: '2026-11-11T18:01:00Z',
+    }
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(firstSnapshot))
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...firstSnapshot,
+        totalAmount: '60.00',
+        totalUnrealizedResult: '-23.00',
+        classes: [
+          {
+            ...firstClass,
+            currentAmount: '60.00',
+            unrealizedResult: '-23.00',
+            positions: [
+              {
+                ...snapshotPosition,
+                marketValue: '60.00',
+                unrealizedResult: '-23.00',
+                quotedAt: nextQuote.quotedAt,
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    api.quoteRequest.mockImplementationOnce(async () => {
+      api.setPositions([
+        {
+          ...quotedHolding,
+          latestQuote: nextQuote,
+          marketValue: '60.00',
+          unrealizedResult: '-23.00',
+        },
+      ])
+      return Response.json(nextQuote, { status: 201 })
+    })
+    api.quoteHistoryRequest
+      .mockResolvedValueOnce(
+        Response.json({ quotes: [quote], page: 0, size: 20, hasMore: false }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          quotes: [nextQuote, quote],
+          page: 0,
+          size: 20,
+          hasMore: false,
+        }),
+      )
+
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    const historyName = 'Ver cotações de Ativo sintético · EXEMPLO · Classe B'
+    fireEvent.click(await screen.findByRole('button', { name: historyName }))
+    expect(await screen.findByText('R$ 10,12345678')).toBeVisible()
+
+    const update = await within(overview).findByRole('button', {
+      name: /^Atualizar cotação de Ativo sintético/,
+    })
+    await waitFor(() => expect(update).toBeEnabled())
+    fireEvent.click(update)
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    change('Preço da cotação (R$)', '12')
+    change('Data e hora da cotação com fuso', '2026-11-11T15:00:00-03:00')
+    fireEvent.click(button('Registrar cotação'))
+
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    await waitFor(() =>
+      expect(overview).toHaveTextContent('Valor da classe: R$ 60,00'),
+    )
+    expect(overview).toHaveTextContent(
+      'Resultado não realizado estimado das posições: R$ -23,00',
+    )
+    expect(api.quoteRequest).toHaveBeenCalledOnce()
+    expect(api.quoteRequest.mock.calls[0]?.[0].body).toBe(
+      JSON.stringify({
+        unitPrice: '12',
+        quotedAt: '2026-11-11T15:00:00-03:00',
+      }),
+    )
+    const history = screen.getByRole('button', { name: historyName })
+    fireEvent.click(history)
+    const historyPanel = history.parentElement!
+    expect(
+      await within(historyPanel).findByText('R$ 12,00000000'),
+    ).toBeVisible()
+    expect(within(historyPanel).getByText('R$ 10,12345678')).toBeVisible()
   })
 
   it('waits for a selectable position before offering the quote shortcut', async () => {
@@ -556,7 +767,7 @@ describe('PortfolioHoldings', () => {
     )
     render(<SavedPortfolio />)
     const shortcut = await screen.findByRole('button', {
-      name: `Lançar cotação para ${position.name}`,
+      name: /^Lançar cotação para Ativo sintético/,
     })
     expect(shortcut).toBeDisabled()
     expect(
@@ -568,13 +779,13 @@ describe('PortfolioHoldings', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('button', {
-          name: `Lançar cotação para ${position.name}`,
+          name: /^Lançar cotação para Ativo sintético/,
         }),
       ).toBeEnabled(),
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: `Lançar cotação para ${position.name}`,
+        name: /^Lançar cotação para Ativo sintético/,
       }),
     )
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)

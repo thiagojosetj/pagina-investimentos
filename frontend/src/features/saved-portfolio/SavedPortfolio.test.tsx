@@ -1661,10 +1661,20 @@ describe('private holdings lifecycle', () => {
     render(<SavedPortfolio />)
     expect(await screen.findByText('Ativo privado A')).toBeVisible()
     expect(
+      screen.getByRole('button', {
+        name: /^Atualizar cotação de Ativo privado A/,
+      }),
+    ).toBeVisible()
+    expect(
       screen.getByText(/Resultado não realizado estimado das posições:/),
     ).toHaveTextContent('R$ -0,99')
     fireEvent.click(screen.getByRole('button', { name: /Segunda carteira/ }))
     expect(screen.queryByText('Ativo privado A')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: /^Atualizar cotação de Ativo privado A/,
+      }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByText(/Resultado não realizado estimado das posições:/),
     ).not.toBeInTheDocument()
@@ -1673,6 +1683,11 @@ describe('private holdings lifecycle', () => {
       finishSecond(json(snapshot(second, 'Ativo privado B'))),
     )
     expect(await screen.findByText('Ativo privado B')).toBeVisible()
+    expect(
+      screen.getByRole('button', {
+        name: /^Atualizar cotação de Ativo privado B/,
+      }),
+    ).toBeVisible()
     expect(
       screen.getByText(/Resultado não realizado estimado das posições:/),
     ).toHaveTextContent('R$ -0,50')
