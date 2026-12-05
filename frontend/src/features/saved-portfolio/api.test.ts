@@ -155,6 +155,7 @@ const position = {
   averagePrice: '16.60000000',
   latestQuote: null,
   marketValue: null,
+  unrealizedResult: null,
 }
 
 function mutationServer(result: unknown, status: number) {
@@ -384,6 +385,7 @@ describe('manual holdings API', () => {
       quantity: '0',
       totalCost: '0.00',
       averagePrice: null,
+      unrealizedResult: '0.00',
     }
     const fetchMock = vi
       .fn()
@@ -406,6 +408,9 @@ describe('manual holdings API', () => {
     { quantity: '5.12345678901' },
     { totalCost: ' 83.00' },
     { averagePrice: '16.600000000' },
+    { unrealizedResult: undefined },
+    { unrealizedResult: '1e3' },
+    { unrealizedResult: '+1.00' },
   ])('rejects a position with malformed fields %j', async (change) => {
     vi.stubGlobal(
       'fetch',

@@ -720,6 +720,7 @@ const syntheticPosition = {
   averagePrice: '20.66666667',
   latestQuote: null,
   marketValue: null,
+  unrealizedResult: null,
 }
 const tradeDate = '2026-11-10'
 const purchaseResponse = {
