@@ -113,6 +113,8 @@ export function PortfolioHoldings({
   const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
   const reading = useRef<AbortController | null>(null)
   const readingClasses = useRef<AbortController | null>(null)
+  const quotePriceInput = useRef<HTMLInputElement>(null)
+  const focusQuotePrice = useRef(false)
   const mutation = useRef<AbortController | null>(null)
   const latestClassSnapshotVersion = useRef(portfolioVersion)
 
@@ -231,6 +233,12 @@ export function PortfolioHoldings({
 
   const loadSelectedPortfolio = useEffectEvent(loadPositions)
   const loadSelectedClassSnapshot = useEffectEvent(loadClassSnapshot)
+  useLayoutEffect(() => {
+    if (quoteFormOpen && focusQuotePrice.current) {
+      quotePriceInput.current?.focus()
+      focusQuotePrice.current = false
+    }
+  }, [quoteFormOpen, draft.quote.assetId])
   useEffect(() => {
     loadSelectedPortfolio()
   }, [portfolioId])
@@ -375,6 +383,20 @@ export function PortfolioHoldings({
       quote: { ...previous.quote, ...change, key: null },
     }))
     setQuoteFeedback(null)
+  }
+
+  function openQuoteFor(assetId: string) {
+    focusQuotePrice.current = quotePriceInput.current === null
+    updateDraft((previous) => ({
+      ...previous,
+      quote:
+        previous.quote.assetId === assetId
+          ? previous.quote
+          : { ...emptyHoldingsDraft.quote, assetId },
+    }))
+    setQuoteFeedback(null)
+    setQuoteFormOpen(true)
+    quotePriceInput.current?.focus()
   }
 
   const { asset, purchase, quote } = draft
@@ -766,6 +788,7 @@ export function PortfolioHoldings({
               <label>
                 Preço da cotação (R$)
                 <input
+                  ref={quotePriceInput}
                   value={quote.unitPrice}
                   disabled={quote.outcomeUncertain}
                   inputMode="decimal"
@@ -911,10 +934,30 @@ export function PortfolioHoldings({
                                 </small>
                               )}
                               {position.missingQuote && (
-                                <small className="wallet-error">
-                                  Lance uma cotação para {position.name} antes
-                                  de usar esta avaliação.
-                                </small>
+                                <>
+                                  <small className="wallet-error">
+                                    Lance uma cotação para {position.name} antes
+                                    de usar esta avaliação.
+                                  </small>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      formsDisabled ||
+                                      quote.outcomeUncertain ||
+                                      loading ||
+                                      Boolean(current?.error) ||
+                                      !positions.some(
+                                        ({ assetId }) =>
+                                          assetId === position.assetId,
+                                      )
+                                    }
+                                    onClick={() =>
+                                      openQuoteFor(position.assetId)
+                                    }
+                                  >
+                                    Lançar cotação para {position.name}
+                                  </button>
+                                </>
                               )}
                             </li>
                           ))}

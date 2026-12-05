@@ -341,6 +341,139 @@ describe('PortfolioHoldings', () => {
     expect(overview).toHaveTextContent('R$ 0,00')
   })
 
+  it('opens the existing quote form for a missing position and refreshes its class value', async () => {
+    const api = server([position])
+    const missingPosition = {
+      ...roundedSnapshot.classes[0]!.positions[0]!,
+      assetId,
+      name: position.name,
+      marketValue: null,
+      missingQuote: true,
+      quotedAt: null,
+      source: null,
+    }
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: null,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: null,
+            complete: false,
+            positions: [missingPosition],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: '50.62',
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: '50.62',
+            positions: [
+              {
+                ...missingPosition,
+                marketValue: '50.62',
+                missingQuote: false,
+                quotedAt: quote.quotedAt,
+                source: 'MANUAL',
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    fireEvent.click(
+      await within(overview).findByRole('button', {
+        name: `Lançar cotação para ${position.name}`,
+      }),
+    )
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    const price = screen.getByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    await waitFor(() => expect(api.snapshotRequest).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(overview).toHaveTextContent('Valor da classe: R$ 50,62'),
+    )
+    expect(overview).not.toHaveTextContent('Avaliação incompleta')
+    expect(api.quoteRequest).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a selectable position before offering the quote shortcut', async () => {
+    const api = server([position])
+    let finishPositions!: (response: Response) => void
+    api.positionRequest.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishPositions = resolve
+        }),
+    )
+    api.snapshotRequest.mockImplementation(async () =>
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: null,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: null,
+            complete: false,
+            positions: [
+              {
+                ...roundedSnapshot.classes[0]!.positions[0]!,
+                assetId,
+                name: position.name,
+                marketValue: null,
+                missingQuote: true,
+                quotedAt: null,
+                source: null,
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const shortcut = await screen.findByRole('button', {
+      name: `Lançar cotação para ${position.name}`,
+    })
+    expect(shortcut).toBeDisabled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    await act(async () => finishPositions(Response.json({}, { status: 503 })))
+    expect(shortcut).toBeDisabled()
+    fireEvent.click(button('Recarregar posições'))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', {
+          name: `Lançar cotação para ${position.name}`,
+        }),
+      ).toBeEnabled(),
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: `Lançar cotação para ${position.name}`,
+      }),
+    )
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+  })
+
   it('replaces the old class photograph when refreshed', async () => {
     const api = server([])
     api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
