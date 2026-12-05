@@ -158,6 +158,44 @@ afterEach(() => {
 })
 
 describe('SavedPortfolio', () => {
+  it('hides an unconfirmed initial session and recovers after rechecking ownership', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-other-owner', name: 'Carteira B' }
+    const { fetchMock } = server([first], true)
+    const original = fetchMock.getMockImplementation()!
+    let listReads = 0
+    fetchMock.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/session')
+        return json({
+          authenticated: true,
+          displayName: 'Investidor homônimo',
+          loginMode: 'google',
+          walletAvailable: true,
+        })
+      if (path === '/api/v1/portfolios')
+        return json({ portfolios: ++listReads === 1 ? [first] : [second] })
+      return original(path, options)
+    })
+    render(<SavedPortfolio active />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sessão mudou durante a verificação/,
+    )
+    expect(screen.queryByText('Investidor homônimo')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Sair' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Carteira fictícia')).not.toBeInTheDocument()
+
+    await userEvent.setup().click(
+      screen.getByRole('button', {
+        name: 'Verificar sessão e tentar novamente',
+      }),
+    )
+    expect(await screen.findByText('Carteira B')).toBeVisible()
+    expect(screen.getByText('Investidor homônimo')).toBeVisible()
+  })
+
   it('opens the requested missing quote by asset ID after validating the selected portfolio', async () => {
     const user = userEvent.setup()
     const first = examplePortfolio()
@@ -205,7 +243,7 @@ describe('SavedPortfolio', () => {
     expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
-    ).toHaveLength(3)
+    ).toHaveLength(4)
     expect(
       fetchMock.mock.calls.some(
         ([path, options]) =>
@@ -393,7 +431,7 @@ describe('SavedPortfolio', () => {
     fireEvent(document, new Event('visibilitychange'))
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
-    ).toHaveLength(1)
+    ).toHaveLength(2)
 
     visibility.mockReturnValue('visible')
     fireEvent(document, new Event('visibilitychange'))
@@ -411,7 +449,7 @@ describe('SavedPortfolio', () => {
     fireEvent(document, new Event('visibilitychange'))
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
-    ).toHaveLength(2)
+    ).toHaveLength(3)
   })
 
   it('preserves an edited draft only while its portfolio is still owned', async () => {
@@ -463,7 +501,7 @@ describe('SavedPortfolio', () => {
     expect(saveSignal?.aborted).toBe(false)
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
-    ).toHaveLength(1)
+    ).toHaveLength(2)
     await act(async () => finishSave?.())
 
     expect(await screen.findByLabelText('Meta da classe 1')).toHaveValue(
@@ -474,7 +512,7 @@ describe('SavedPortfolio', () => {
     ).toBeVisible()
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
-    ).toHaveLength(2)
+    ).toHaveLength(4)
   })
 
   it('focuses the new class name and associates validation with the save control', async () => {
@@ -1113,6 +1151,56 @@ describe('private holdings lifecycle', () => {
     },
   )
 
+  it('hides both homonymous accounts when ownership changes during session recheck', async () => {
+    const first = examplePortfolio()
+    const second = {
+      ...first,
+      id: 'wallet-other-owner',
+      name: 'Carteira de outro titular',
+    }
+    const { fetchMock } = server([first], true)
+    const original = fetchMock.getMockImplementation()!
+    let checking = false
+    let listReads = 0
+    const sameName = () =>
+      json({
+        authenticated: true,
+        displayName: 'Investidor homônimo',
+        loginMode: 'google',
+        walletAvailable: true,
+      })
+    fetchMock.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/session') return sameName()
+      if (path === '/api/v1/portfolios' && checking)
+        return json({ portfolios: ++listReads === 1 ? [first] : [second] })
+      return original(path, options)
+    })
+    const mounted = render(<SavedPortfolio active />)
+    await screen.findByRole('heading', { name: 'Metas de Carteira fictícia' })
+    fireEvent.change(screen.getByLabelText('Nome da nova carteira'), {
+      target: { value: 'Rascunho do titular anterior' },
+    })
+
+    checking = true
+    mounted.rerender(<SavedPortfolio active={false} />)
+    mounted.rerender(<SavedPortfolio active />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sessão mudou durante a verificação/,
+    )
+    expect(listReads).toBe(2)
+    expect(screen.queryByText('Carteira fictícia')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Carteira de outro titular'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Rascunho do titular anterior'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('Nome da nova carteira'),
+    ).not.toBeInTheDocument()
+  })
+
   it('replaces the entire authorized list and drops absent drafts after a child POST 404', async () => {
     const first = examplePortfolio()
     const second = {
@@ -1219,7 +1307,7 @@ describe('private holdings lifecycle', () => {
     let finishPurchase!: (response: Response) => void
     let finishCreation!: (response: Response) => void
     let finishPositions!: (response: Response) => void
-    let finishList!: (response: Response) => void
+    const finishLists: Array<(response: Response) => void> = []
     let checking = false
     fetchMock.mockImplementation(async (path, options) => {
       if (path.endsWith('/purchases'))
@@ -1232,7 +1320,7 @@ describe('private holdings lifecycle', () => {
         })
       if (path === '/api/v1/portfolios' && checking)
         return new Promise<Response>((resolve) => {
-          finishList = resolve
+          finishLists.push(resolve)
         })
       if (path === `/api/v1/portfolios/${first.id}/positions`)
         return json({ positions: [syntheticPosition] })
@@ -1254,7 +1342,7 @@ describe('private holdings lifecycle', () => {
     checking = true
     await act(async () => finishPurchase(json({}, 404)))
     await act(async () => finishCreation(json(created, 201)))
-    await waitFor(() => expect(finishList).toBeDefined())
+    await waitFor(() => expect(finishLists).toHaveLength(1))
     expect(
       screen.getByRole('heading', { name: 'Metas de Carteira criada' }),
     ).toBeVisible()
@@ -1262,7 +1350,13 @@ describe('private holdings lifecycle', () => {
     expect(
       screen.queryByRole('button', { name: /Carteira criada/ }),
     ).not.toBeInTheDocument()
-    await act(async () => finishList(json({ portfolios: [created, current] })))
+    await act(async () =>
+      finishLists[0](json({ portfolios: [created, current] })),
+    )
+    await waitFor(() => expect(finishLists).toHaveLength(2))
+    await act(async () =>
+      finishLists[1](json({ portfolios: [created, current] })),
+    )
     expect(
       screen.getByRole('heading', { name: 'Metas de Carteira acessível' }),
     ).toBeVisible()
@@ -1336,7 +1430,7 @@ describe('private holdings lifecycle', () => {
             url === '/api/v1/portfolios' && options?.method !== 'POST',
         )
       expect(creationSignal?.aborted).toBe(false)
-      expect(listCalls()).toHaveLength(1)
+      expect(listCalls()).toHaveLength(2)
 
       await act(async () => finishCreation())
       expect(
@@ -1346,7 +1440,7 @@ describe('private holdings lifecycle', () => {
         screen.getByRole('heading', { name: 'Metas de Carteira B' }),
       ).toBeVisible()
       if (method === 'POST') {
-        await waitFor(() => expect(listCalls()).toHaveLength(2))
+        await waitFor(() => expect(listCalls()).toHaveLength(4))
       }
       expect(
         screen.queryByRole('button', { name: /Carteira fictícia/ }),
@@ -1526,7 +1620,7 @@ describe('private holdings lifecycle', () => {
       ).toBeVisible()
       expect(
         fetchMock.mock.calls.filter(([path]) => path === '/api/v1/portfolios'),
-      ).toHaveLength(2)
+      ).toHaveLength(4)
       expect(
         screen.getByRole('heading', { name: 'Metas de Carteira fictícia' }),
       ).toBeVisible()

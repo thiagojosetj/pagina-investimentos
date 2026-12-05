@@ -114,7 +114,7 @@ describe('App', () => {
     ).toBeVisible()
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
-    ).toHaveLength(2)
+    ).toHaveLength(3)
   })
 
   it('opens with the portfolio overview and navigates to the simulator', async () => {

@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ContributionSimulator } from './ContributionSimulator'
@@ -9,7 +15,10 @@ import {
   readSession,
   readSimulationSnapshot,
 } from '../saved-portfolio/api'
-import type { PortfolioSimulationSnapshot } from '../saved-portfolio/contracts'
+import type {
+  PortfolioSimulationSnapshot,
+  SavedPortfolio,
+} from '../saved-portfolio/contracts'
 
 vi.mock('./api', () => ({ simulateContribution: vi.fn() }))
 vi.mock('../saved-portfolio/api', async (importOriginal) => ({
@@ -77,6 +86,16 @@ const firstSnapshot: PortfolioSimulationSnapshot = {
     },
   ],
 }
+
+const portfolio = (id: string): SavedPortfolio => ({
+  id,
+  name: 'Carteira fictícia',
+  currency: 'BRL',
+  version: 1,
+  createdAt: '2026-12-01T12:00:00Z',
+  updatedAt: '2026-12-01T12:00:00Z',
+  targets: [],
+})
 
 beforeEach(() => {
   vi.mocked(readSession).mockResolvedValue({
@@ -580,17 +599,17 @@ describe('simulator with saved portfolio', () => {
 
   it('clears private values if the session ends before submit', async () => {
     const user = userEvent.setup()
-    vi.mocked(readSession)
-      .mockResolvedValueOnce({
-        authenticated: true,
-        walletAvailable: true,
-        loginMode: 'local',
-      })
-      .mockResolvedValueOnce({
-        authenticated: false,
-        walletAvailable: true,
-        loginMode: 'local',
-      })
+    const authenticated = {
+      authenticated: true,
+      walletAvailable: true,
+      loginMode: 'local' as const,
+    }
+    for (let read = 0; read < 4; read += 1)
+      vi.mocked(readSession).mockResolvedValueOnce(authenticated)
+    vi.mocked(readSession).mockResolvedValueOnce({
+      ...authenticated,
+      authenticated: false,
+    })
     render(<ContributionSimulator />)
     await choosePortfolio(user)
 
@@ -607,6 +626,161 @@ describe('simulator with saved portfolio', () => {
       screen.queryByText(/Fotografia de Carteira fictícia/),
     ).not.toBeInTheDocument()
     expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('does not list a previous homonymous account when ownership changes during entry', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSession).mockResolvedValue({
+      authenticated: true,
+      displayName: 'Investidor homônimo',
+      walletAvailable: true,
+      loginMode: 'google',
+    })
+    vi.mocked(readPortfolios)
+      .mockResolvedValueOnce([portfolio('portfolio-one')])
+      .mockResolvedValueOnce([portfolio('portfolio-other-owner')])
+    render(<ContributionSimulator />)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha carteira' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sessão mudou durante a verificação/,
+    )
+    expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+    expect(readSimulationSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('rejects a snapshot returned across homonymous accounts', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSession).mockResolvedValue({
+      authenticated: true,
+      displayName: 'Investidor homônimo',
+      walletAvailable: true,
+      loginMode: 'google',
+    })
+    vi.mocked(readPortfolios)
+      .mockResolvedValueOnce([portfolio('portfolio-one')])
+      .mockResolvedValueOnce([portfolio('portfolio-one')])
+      .mockResolvedValueOnce([portfolio('portfolio-one')])
+      .mockResolvedValueOnce([portfolio('portfolio-other-owner')])
+    render(<ContributionSimulator />)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha carteira' }),
+    )
+    await screen.findByLabelText('Carteira salva')
+    await user.selectOptions(
+      screen.getByLabelText('Carteira salva'),
+      'portfolio-one',
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sessão mudou durante a verificação/,
+    )
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+  })
+
+  it('does not show a calculation result after ownership switches', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSession).mockResolvedValue({
+      authenticated: true,
+      displayName: 'Investidor homônimo',
+      walletAvailable: true,
+      loginMode: 'google',
+    })
+    vi.mocked(readPortfolios).mockImplementation(async () => {
+      const call = vi.mocked(readPortfolios).mock.calls.length
+      return [portfolio(call >= 8 ? 'portfolio-other-owner' : 'portfolio-one')]
+    })
+    vi.mocked(simulateContribution).mockResolvedValue({
+      method: 'PROPORTIONAL_MONETARY_DEFICIT_V1',
+      currency: 'BRL',
+      currentTotal: '0.02',
+      contribution: '2000.00',
+      projectedTotal: '2000.02',
+      includeSales: false,
+      allocations: [],
+      disclaimer: 'Simulação fictícia.',
+    })
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sessão mudou durante a verificação/,
+    )
+    expect(simulateContribution).toHaveBeenCalledOnce()
+    expect(screen.queryByText('R$ 2.000,02')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+  })
+
+  it('hides a saved snapshot when the tab returns under another homonymous account', async () => {
+    const user = userEvent.setup()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    visibility.mockReturnValue('visible')
+    render(<ContributionSimulator active />)
+    await choosePortfolio(user)
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('0,02')
+    vi.mocked(readPortfolios).mockResolvedValue([
+      portfolio('portfolio-other-owner'),
+    ])
+
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    await screen.findByRole('alert')
+    expect(
+      screen.queryByRole('option', { name: 'Carteira fictícia' }),
+    ).not.toBeInTheDocument()
+    visibility.mockRestore()
+  })
+
+  it('offers retry after a visibility refresh fails and keeps the contribution', async () => {
+    const user = userEvent.setup()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    visibility.mockReturnValue('visible')
+    render(<ContributionSimulator active />)
+    await choosePortfolio(user)
+    await user.clear(screen.getByLabelText('Quanto você quer aportar?'))
+    await user.type(screen.getByLabelText('Quanto você quer aportar?'), '1234')
+    vi.mocked(readPortfolios).mockRejectedValueOnce(
+      new Error('Falha temporária'),
+    )
+
+    fireEvent(document, new Event('visibilitychange'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Falha temporária',
+    )
+    expect(
+      screen.queryByText(/Crie uma carteira na aba Carteira/),
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '1234',
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Tentar consultar carteiras' }),
+    )
+    expect(
+      await screen.findByRole('option', { name: 'Carteira fictícia' }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '1234,00',
+    )
+    visibility.mockRestore()
   })
 
   it('preserves a valid snapshot after a calculation failure for retry', async () => {
