@@ -27,51 +27,17 @@ import type {
   WalletSession,
 } from './contracts'
 import { PortfolioHoldings } from './PortfolioHoldings'
+import {
+  readConfirmedWalletAccess,
+  samePortfolioIds,
+  sameSessionSnapshot,
+  SessionMismatchError,
+} from './sessionAccess'
 import './SavedPortfolio.css'
 
 interface PortfolioAccessCheck {
   controller: AbortController
   unavailableIds: Set<string>
-}
-
-class SessionMismatchError extends WalletApiError {
-  constructor() {
-    super(
-      0,
-      'A sessão mudou durante a verificação. Verifique a sessão novamente.',
-    )
-  }
-}
-
-function sameSessionSnapshot(
-  first: WalletSession | null,
-  second: WalletSession,
-) {
-  return (
-    first?.authenticated === second.authenticated &&
-    first.walletAvailable === second.walletAvailable &&
-    first.loginMode === second.loginMode &&
-    (first.displayName ?? null) === (second.displayName ?? null)
-  )
-}
-
-async function readWalletSnapshot(
-  signal: AbortSignal,
-  confirmSession: boolean,
-) {
-  const current = await readSession(signal)
-  if (!current.authenticated || !current.walletAvailable)
-    return { session: current, portfolios: [] }
-
-  const portfolios = await readPortfolios(signal)
-  if (!confirmSession) return { session: current, portfolios }
-
-  // Check the observable session on both sides of the authorized list.
-  const confirmed = await readSession(signal)
-  if (!confirmed.authenticated || !confirmed.walletAvailable)
-    return { session: confirmed, portfolios: [] }
-  if (!sameSessionSnapshot(current, confirmed)) throw new SessionMismatchError()
-  return { session: confirmed, portfolios }
 }
 
 export function SavedPortfolio({
@@ -240,16 +206,18 @@ export function SavedPortfolio({
   async function refreshSession(signal: AbortSignal) {
     setVerifyingSession(true)
     try {
-      const { session: current, portfolios: values } = await readWalletSnapshot(
-        signal,
-        sessionUncertain,
-      )
+      const { session: current, portfolios: values } =
+        await readConfirmedWalletAccess(signal)
       if (signal.aborted) return
       if (current.authenticated && current.walletAvailable) {
         const ownsSelection = values.some(
           (item) => item.id === selectedId.current,
         )
-        if (!ownsSelection || !sameSessionSnapshot(session, current)) {
+        if (
+          !ownsSelection ||
+          !sameSessionSnapshot(session, current) ||
+          !samePortfolioIds(portfolios, values)
+        ) {
           setName('')
           setError(null)
           setNotice('')
@@ -304,7 +272,7 @@ export function SavedPortfolio({
       await operationSettled.current
       if (controller.signal.aborted) return false
       const { session: current, portfolios: snapshot } =
-        await readWalletSnapshot(controller.signal, true)
+        await readConfirmedWalletAccess(controller.signal)
       if (controller.signal.aborted) return false
       if (!current.authenticated || !current.walletAvailable) {
         clearPrivateState()
@@ -317,6 +285,7 @@ export function SavedPortfolio({
       const values = snapshot.filter(({ id }) => !check.unavailableIds.has(id))
       const selection = selectedId.current
       const sessionChanged = !sameSessionSnapshot(session, current)
+      if (!samePortfolioIds(portfolios, values)) setName('')
       applyPortfolios(values, true)
       setSession(current)
       if (
@@ -379,12 +348,15 @@ export function SavedPortfolio({
     const sequence = ++requestSequence.current
     void (async () => {
       try {
-        const current = await readSession(controller.signal)
+        const initial = await readSession(controller.signal)
         if (controller.signal.aborted) return
-        setSession(current)
-        if (current.authenticated && current.walletAvailable) {
-          const values = await readPortfolios(controller.signal)
+        setSession(initial)
+        if (initial.authenticated && initial.walletAvailable) {
+          const { session: current, portfolios: values } =
+            await readConfirmedWalletAccess(controller.signal, initial)
           if (controller.signal.aborted) return
+          setSession(current)
+          if (!current.authenticated || !current.walletAvailable) return
           setPortfolios(values)
           const first = values[0] ?? null
           selectedId.current = first?.id ?? null
@@ -442,7 +414,7 @@ export function SavedPortfolio({
       void operation(async (signal) => {
         try {
           const { session: current, portfolios: values } =
-            await readWalletSnapshot(signal, true)
+            await readConfirmedWalletAccess(signal)
           if (signal.aborted) return
           setSession(current)
           if (!current.authenticated || !current.walletAvailable) return

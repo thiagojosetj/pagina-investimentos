@@ -8,12 +8,11 @@ import {
 } from 'react'
 import type { FormEvent } from 'react'
 import { simulateContribution } from './api'
+import { WalletApiError, readSimulationSnapshot } from '../saved-portfolio/api'
 import {
-  WalletApiError,
-  readPortfolios,
-  readSession,
-  readSimulationSnapshot,
-} from '../saved-portfolio/api'
+  readConfirmedWalletAccess,
+  SessionMismatchError,
+} from '../saved-portfolio/sessionAccess'
 import type {
   PortfolioSimulationSnapshot,
   SavedPortfolio,
@@ -130,7 +129,8 @@ function colorForIndex(index: number): string {
 
 function privateAccessLost(error: unknown): boolean {
   return (
-    error instanceof WalletApiError && [401, 403, 404].includes(error.status)
+    error instanceof SessionMismatchError ||
+    (error instanceof WalletApiError && [401, 403, 404].includes(error.status))
   )
 }
 
@@ -431,6 +431,21 @@ export function ContributionSimulator({
     openRequestedPortfolio(portfolioRequest.portfolioId)
   }, [active, portfolioRequest])
 
+  const recheckVisibleWallet = useEffectEvent(() => {
+    if (active && walletMode)
+      void enterWalletMode(selectedPortfolioId || undefined)
+  })
+
+  useEffect(() => {
+    if (!active || !walletMode) return
+    function checkOnVisibility() {
+      if (document.visibilityState === 'visible') recheckVisibleWallet()
+    }
+    document.addEventListener('visibilitychange', checkOnVisibility)
+    return () =>
+      document.removeEventListener('visibilitychange', checkOnVisibility)
+  }, [active, walletMode])
+
   useLayoutEffect(() => {
     const classId = pendingFocusClassId.current
     if (classId !== null) {
@@ -552,7 +567,7 @@ export function ContributionSimulator({
 
   async function enterWalletMode(requestedPortfolioId?: string) {
     walletRequest.current?.abort()
-    if (requestedPortfolioId && walletMode) {
+    if (walletMode) {
       invalidateSimulation()
       setSnapshot(null)
       setAllocations([])
@@ -564,11 +579,12 @@ export function ContributionSimulator({
     setWalletLoading(true)
     setWalletError(null)
     try {
-      const session = await readSession(controller.signal)
+      const { session, portfolios } = await readConfirmedWalletAccess(
+        controller.signal,
+      )
       if (!session.authenticated || !session.walletAvailable) {
         throw new Error('Entre na aba Carteira para usar uma carteira salva.')
       }
-      const portfolios = await readPortfolios(controller.signal)
       if (walletRequest.current !== controller) return
       if (
         requestedPortfolioId &&
@@ -628,7 +644,19 @@ export function ContributionSimulator({
     setWalletLoading(true)
     try {
       const value = await readSimulationSnapshot(portfolioId, controller.signal)
+      const { session, portfolios } = await readConfirmedWalletAccess(
+        controller.signal,
+      )
       if (walletRequest.current !== controller) return
+      if (
+        !session.authenticated ||
+        !session.walletAvailable ||
+        !portfolios.some(({ id }) => id === portfolioId)
+      )
+        throw new WalletApiError(
+          404,
+          'Carteira não disponível para esta sessão.',
+        )
       setSnapshot(value)
       setAllocations(
         value.classes.map((item) => ({
@@ -706,17 +734,16 @@ export function ContributionSimulator({
 
     try {
       if (walletMode) {
-        const session = await readSession(requestController.signal)
+        const { session, portfolios } = await readConfirmedWalletAccess(
+          requestController.signal,
+        )
         if (!session.authenticated || !session.walletAvailable) {
           throw new WalletApiError(
             401,
             'Sua sessão mudou. Entre novamente e atualize a fotografia.',
           )
         }
-        const owned = await readPortfolios(requestController.signal)
-        if (
-          !owned.some((portfolio) => portfolio.id === snapshot?.portfolioId)
-        ) {
+        if (!portfolios.some(({ id }) => id === snapshot?.portfolioId)) {
           throw new WalletApiError(
             404,
             'Esta carteira não está mais disponível para sua sessão.',
@@ -727,6 +754,20 @@ export function ContributionSimulator({
         request,
         requestController.signal,
       )
+      if (walletMode) {
+        const { session, portfolios } = await readConfirmedWalletAccess(
+          requestController.signal,
+        )
+        if (
+          !session.authenticated ||
+          !session.walletAvailable ||
+          !portfolios.some(({ id }) => id === snapshot?.portfolioId)
+        )
+          throw new WalletApiError(
+            404,
+            'Esta carteira não está mais disponível para sua sessão.',
+          )
+      }
       if (activeRequest.current === requestController) {
         setResult(simulation)
         setResultVersion((currentVersion) => currentVersion + 1)
