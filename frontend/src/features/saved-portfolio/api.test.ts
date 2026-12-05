@@ -24,6 +24,7 @@ describe('saved portfolio API', () => {
       currency: 'BRL',
       capturedAt: '2026-12-01T12:00:00Z',
       totalAmount: '8.00',
+      totalUnrealizedResult: '-2.50',
       classes: [
         {
           classId: 'class-a',
@@ -58,13 +59,26 @@ describe('saved portfolio API', () => {
         'synthetic-portfolio',
         new AbortController().signal,
       ),
-    ).resolves.toMatchObject({ classes: [{ unrealizedResult: '-2.50' }] })
+    ).resolves.toMatchObject({
+      totalUnrealizedResult: '-2.50',
+      classes: [{ unrealizedResult: '-2.50' }],
+    })
 
     fetchMock.mockResolvedValueOnce(
       Response.json({
         ...snapshot,
         classes: [{ ...snapshot.classes[0], unrealizedResult: '1e3' }],
       }),
+    )
+    await expect(
+      readSimulationSnapshot(
+        'synthetic-portfolio',
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow()
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...snapshot, totalUnrealizedResult: '1e3' }),
     )
     await expect(
       readSimulationSnapshot(

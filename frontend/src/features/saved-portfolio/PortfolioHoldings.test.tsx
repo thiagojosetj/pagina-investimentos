@@ -39,6 +39,7 @@ const roundedSnapshot: PortfolioSimulationSnapshot = {
   currency: 'BRL',
   capturedAt: '2026-12-01T12:00:00Z',
   totalAmount: '0.02',
+  totalUnrealizedResult: '-1.98',
   classes: [
     {
       classId: 'class-a',
@@ -146,6 +147,7 @@ function server(initial: PortfolioPosition[] = [position]) {
       currency: 'BRL',
       capturedAt: '2026-11-11T12:00:00Z',
       totalAmount: '0.00',
+      totalUnrealizedResult: '0.00',
       classes: savedTargets.map((target) => ({
         classId: target.id,
         name: target.name,
@@ -318,6 +320,12 @@ describe('PortfolioHoldings', () => {
     expect(
       within(overview).getByText(/Valor de mercado das posições:/),
     ).toHaveTextContent('R$ 0,02')
+    expect(
+      within(overview).getByText(
+        /Resultado não realizado estimado das posições:/,
+      ),
+    ).toHaveTextContent('R$ -1,98')
+    expect(overview).toHaveTextContent('Não representa resultado fiscal')
     const firstClass = within(overview)
       .getByRole('heading', { name: 'Classe A' })
       .closest('li')!
@@ -351,6 +359,7 @@ describe('PortfolioHoldings', () => {
       Response.json({
         ...roundedSnapshot,
         totalAmount: null,
+        totalUnrealizedResult: null,
         classes: [
           {
             ...roundedSnapshot.classes[0]!,
@@ -384,9 +393,14 @@ describe('PortfolioHoldings', () => {
     })
     await within(overview).findByText('Sem cotação para esta posição')
     expect(within(overview).getAllByText('Avaliação incompleta')).toHaveLength(
-      3,
+      4,
     )
     expect(overview).toHaveTextContent('Sem cotação para esta posição')
+    expect(
+      within(overview).getByText(
+        /Resultado não realizado estimado das posições:/,
+      ),
+    ).toHaveTextContent('Avaliação incompleta')
     expect(overview).toHaveTextContent(
       'Resultado não realizado estimado: Avaliação incompleta',
     )
@@ -412,6 +426,7 @@ describe('PortfolioHoldings', () => {
       Response.json({
         ...roundedSnapshot,
         totalAmount: null,
+        totalUnrealizedResult: null,
         classes: [
           {
             ...roundedSnapshot.classes[0]!,
@@ -434,6 +449,7 @@ describe('PortfolioHoldings', () => {
       Response.json({
         ...roundedSnapshot,
         totalAmount: '50.62',
+        totalUnrealizedResult: '-32.38',
         classes: [
           {
             ...roundedSnapshot.classes[0]!,
@@ -508,6 +524,7 @@ describe('PortfolioHoldings', () => {
       Response.json({
         ...roundedSnapshot,
         totalAmount: null,
+        totalUnrealizedResult: null,
         classes: [
           {
             ...roundedSnapshot.classes[0]!,
@@ -589,6 +606,7 @@ describe('PortfolioHoldings', () => {
         Response.json({
           ...roundedSnapshot,
           totalAmount: '0.00',
+          totalUnrealizedResult: '0.00',
           classes: roundedSnapshot.classes.map((item) => ({
             ...item,
             currentAmount: '0.00',
@@ -601,6 +619,11 @@ describe('PortfolioHoldings', () => {
       ),
     )
     expect(overview).toHaveTextContent('R$ 0,00')
+    expect(
+      within(overview).getByText(
+        /Resultado não realizado estimado das posições:/,
+      ),
+    ).toHaveTextContent('R$ 0,00')
     expect(overview).toHaveTextContent('Participação atual: Indisponível')
     expect(overview).not.toHaveTextContent('Ativo A')
   })

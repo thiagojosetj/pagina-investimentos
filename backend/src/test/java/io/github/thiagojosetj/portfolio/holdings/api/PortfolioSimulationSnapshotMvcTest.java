@@ -65,6 +65,7 @@ class PortfolioSimulationSnapshotMvcTest {
                 3,
                 NOW,
                 new BigDecimal("0.02"),
+                new BigDecimal("-0.98"),
                 List.of(
                     new ClassValue(
                         CLASS,
@@ -92,6 +93,7 @@ class PortfolioSimulationSnapshotMvcTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.currency").value("BRL"))
         .andExpect(jsonPath("$.totalAmount").value("0.02"))
+        .andExpect(jsonPath("$.totalUnrealizedResult").value("-0.98"))
         .andExpect(jsonPath("$.classes[0].currentAmount").value("0.02"))
         .andExpect(jsonPath("$.classes[0].unrealizedResult").value("-0.98"))
         .andExpect(jsonPath("$.classes[0].positions[0].unrealizedResult").value("-0.98"))

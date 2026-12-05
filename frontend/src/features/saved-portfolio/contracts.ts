@@ -29,6 +29,7 @@ export interface PortfolioSimulationSnapshot {
   currency: 'BRL'
   capturedAt: string
   totalAmount: string | null
+  totalUnrealizedResult: string | null
   classes: Array<{
     classId: string
     name: string

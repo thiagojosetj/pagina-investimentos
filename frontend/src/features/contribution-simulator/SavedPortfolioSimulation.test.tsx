@@ -26,6 +26,7 @@ const firstSnapshot: PortfolioSimulationSnapshot = {
   currency: 'BRL',
   capturedAt: '2026-12-01T12:00:00Z',
   totalAmount: '0.02',
+  totalUnrealizedResult: '-1.98',
   classes: [
     {
       classId: 'class-one',
@@ -165,6 +166,7 @@ describe('simulator with saved portfolio', () => {
     vi.mocked(readSimulationSnapshot).mockResolvedValue({
       ...firstSnapshot,
       totalAmount: null,
+      totalUnrealizedResult: null,
       classes: [
         {
           ...firstSnapshot.classes[0]!,

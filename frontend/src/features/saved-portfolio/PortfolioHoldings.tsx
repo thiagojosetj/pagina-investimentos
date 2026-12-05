@@ -893,6 +893,18 @@ export function PortfolioHoldings({
                   : `R$ ${decimalLabel(currentClassSnapshot.value.totalAmount)}`}
               </strong>
             </p>
+            <p className="wallet-class-total">
+              Resultado não realizado estimado das posições:{' '}
+              <strong>
+                {currentClassSnapshot.value.totalUnrealizedResult === null
+                  ? 'Avaliação incompleta'
+                  : `R$ ${decimalLabel(currentClassSnapshot.value.totalUnrealizedResult)}`}
+              </strong>
+            </p>
+            <p className="wallet-hint">
+              Estimativa para estudo, sem impostos, proventos ou custos de venda
+              futuros. Não representa resultado fiscal.
+            </p>
             {currentClassSnapshot.value.classes.length === 0 ? (
               <p className="wallet-empty">
                 Defina classes e metas nesta carteira.

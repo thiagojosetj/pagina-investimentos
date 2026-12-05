@@ -100,6 +100,7 @@ function server(initial: Portfolio[] = [], authenticated = false) {
         currency: 'BRL',
         capturedAt: '2026-11-11T12:00:00Z',
         totalAmount: '0.00',
+        totalUnrealizedResult: '0.00',
         classes: portfolio.targets.map((target) => ({
           classId: target.id,
           name: target.name,
@@ -1606,6 +1607,7 @@ describe('private holdings lifecycle', () => {
     const original = fetchMock.getMockImplementation()!
     let finishSecond!: (value: Response) => void
     const snapshot = (portfolio: Portfolio, positionName: string) => ({
+      totalUnrealizedResult: portfolio.id === first.id ? '-0.99' : '-0.50',
       portfolioId: portfolio.id,
       portfolioName: portfolio.name,
       portfolioVersion: portfolio.version,
@@ -1618,7 +1620,12 @@ describe('private holdings lifecycle', () => {
         displayOrder: target.displayOrder,
         targetPercentage: target.targetPercentage,
         currentAmount: index === 0 ? '0.01' : '0.00',
-        unrealizedResult: index === 0 ? '-0.99' : '0.00',
+        unrealizedResult:
+          index === 0
+            ? portfolio.id === first.id
+              ? '-0.99'
+              : '-0.50'
+            : '0.00',
         currentPercentage: index === 0 ? '100.0000' : '0.0000',
         deviationPercentagePoints:
           index === 0 ? '60.0000' : `-${target.targetPercentage}`,
@@ -1632,7 +1639,8 @@ describe('private holdings lifecycle', () => {
                   code: null,
                   quantity: '1',
                   marketValue: '0.01',
-                  unrealizedResult: '-0.99',
+                  unrealizedResult:
+                    portfolio.id === first.id ? '-0.99' : '-0.50',
                   missingQuote: false,
                   quotedAt: '2026-11-10T12:00:00Z',
                   source: 'MANUAL',
@@ -1652,13 +1660,22 @@ describe('private holdings lifecycle', () => {
     })
     render(<SavedPortfolio />)
     expect(await screen.findByText('Ativo privado A')).toBeVisible()
+    expect(
+      screen.getByText(/Resultado não realizado estimado das posições:/),
+    ).toHaveTextContent('R$ -0,99')
     fireEvent.click(screen.getByRole('button', { name: /Segunda carteira/ }))
     expect(screen.queryByText('Ativo privado A')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Resultado não realizado estimado das posições:/),
+    ).not.toBeInTheDocument()
     await waitFor(() => expect(finishSecond).toBeDefined())
     await act(async () =>
       finishSecond(json(snapshot(second, 'Ativo privado B'))),
     )
     expect(await screen.findByText('Ativo privado B')).toBeVisible()
+    expect(
+      screen.getByText(/Resultado não realizado estimado das posições:/),
+    ).toHaveTextContent('R$ -0,50')
     fireEvent.click(screen.getByRole('button', { name: 'Sair' }))
     await waitFor(() =>
       expect(screen.queryByText('Ativo privado B')).not.toBeInTheDocument(),

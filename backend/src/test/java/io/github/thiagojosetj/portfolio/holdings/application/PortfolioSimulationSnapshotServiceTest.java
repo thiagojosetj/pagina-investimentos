@@ -59,6 +59,7 @@ class PortfolioSimulationSnapshotServiceTest {
     assertThat(snapshot.classes().get(1).currentAmount()).isEqualByComparingTo("0.00");
     assertThat(snapshot.classes().get(1).unrealizedResult()).isEqualByComparingTo("0.00");
     assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.02");
+    assertThat(snapshot.totalUnrealizedResult()).isEqualByComparingTo("-1.98");
     assertThat(snapshot.classes().getFirst().currentPercentage()).isEqualByComparingTo("100.0000");
     assertThat(snapshot.classes().getFirst().deviationPercentagePoints())
         .isEqualByComparingTo("40.0000");
@@ -105,6 +106,20 @@ class PortfolioSimulationSnapshotServiceTest {
   }
 
   @Test
+  void netsPositiveAndNegativeClassesWithoutAdditionalRounding() {
+    when(management.findPortfolio(owner, portfolio)).thenReturn(portfolioView());
+    when(holdings.findPositions(owner, portfolio))
+        .thenReturn(
+            List.of(position(stocks, "Ganho", "1", "1.20"), position(funds, "Perda", "1", "0.70")));
+
+    var snapshot = service.read(owner, portfolio);
+
+    assertThat(snapshot.classes().getFirst().unrealizedResult()).isEqualByComparingTo("0.20");
+    assertThat(snapshot.classes().get(1).unrealizedResult()).isEqualByComparingTo("-0.30");
+    assertThat(snapshot.totalUnrealizedResult()).isEqualByComparingTo("-0.10");
+  }
+
+  @Test
   void usesTheSameHalfEvenPercentageRoundingAsContributionSimulation() {
     when(management.findPortfolio(owner, portfolio)).thenReturn(portfolioView());
     when(holdings.findPositions(owner, portfolio))
@@ -127,6 +142,7 @@ class PortfolioSimulationSnapshotServiceTest {
     var snapshot = service.read(owner, portfolio);
 
     assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.00");
+    assertThat(snapshot.totalUnrealizedResult()).isEqualByComparingTo("0.00");
     assertThat(snapshot.classes())
         .allSatisfy(
             item -> {
@@ -162,6 +178,7 @@ class PortfolioSimulationSnapshotServiceTest {
     assertThat(snapshot.classes().get(1).positions().getFirst().unrealizedResult())
         .isEqualByComparingTo("0.00");
     assertThat(snapshot.totalAmount()).isNull();
+    assertThat(snapshot.totalUnrealizedResult()).isNull();
     assertThat(snapshot.classes())
         .allSatisfy(
             item -> {
