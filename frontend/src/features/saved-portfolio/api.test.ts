@@ -4,6 +4,7 @@ import {
   readQuoteHistory,
   readPositions,
   readSession,
+  readSimulationSnapshot,
   recordPurchase,
   saveTargets,
   WalletApiError,
@@ -15,6 +16,64 @@ afterEach(() => {
 })
 
 describe('saved portfolio API', () => {
+  it('accepts signed snapshot results and rejects malformed class results', async () => {
+    const snapshot = {
+      portfolioId: 'synthetic-portfolio',
+      portfolioName: 'Carteira fictícia',
+      portfolioVersion: 1,
+      currency: 'BRL',
+      capturedAt: '2026-12-01T12:00:00Z',
+      totalAmount: '8.00',
+      classes: [
+        {
+          classId: 'class-a',
+          name: 'Ações',
+          displayOrder: 0,
+          targetPercentage: '100.0000',
+          currentAmount: '8.00',
+          unrealizedResult: '-2.50',
+          currentPercentage: '100.0000',
+          deviationPercentagePoints: '0.0000',
+          complete: true,
+          positions: [
+            {
+              assetId: 'asset-a',
+              name: 'Ativo A',
+              code: null,
+              quantity: '1.0000000000',
+              marketValue: '8.00',
+              unrealizedResult: '-2.50',
+              missingQuote: false,
+              quotedAt: '2026-11-30T12:00:00Z',
+              source: 'MANUAL',
+            },
+          ],
+        },
+      ],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(snapshot))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      readSimulationSnapshot(
+        'synthetic-portfolio',
+        new AbortController().signal,
+      ),
+    ).resolves.toMatchObject({ classes: [{ unrealizedResult: '-2.50' }] })
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...snapshot,
+        classes: [{ ...snapshot.classes[0], unrealizedResult: '1e3' }],
+      }),
+    )
+    await expect(
+      readSimulationSnapshot(
+        'synthetic-portfolio',
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow()
+  })
+
   it.each([
     ['duplicate', 'name', 'Escolha outro nome'],
     ['limit', 'name', 'limite de 100 carteiras'],

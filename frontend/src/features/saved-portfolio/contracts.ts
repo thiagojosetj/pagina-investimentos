@@ -35,6 +35,7 @@ export interface PortfolioSimulationSnapshot {
     displayOrder: number
     targetPercentage: string
     currentAmount: string | null
+    unrealizedResult: string | null
     currentPercentage: string | null
     deviationPercentagePoints: string | null
     complete: boolean
@@ -44,6 +45,7 @@ export interface PortfolioSimulationSnapshot {
       code: string | null
       quantity: string
       marketValue: string | null
+      unrealizedResult: string | null
       missingQuote: boolean
       quotedAt: string | null
       source: 'MANUAL' | null

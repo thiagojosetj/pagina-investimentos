@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioSimulationSnapshotService;
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioSimulationSnapshotService.ClassValue;
+import io.github.thiagojosetj.portfolio.holdings.application.PortfolioSimulationSnapshotService.PositionValue;
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioSimulationSnapshotService.Snapshot;
 import io.github.thiagojosetj.portfolio.identity.security.SessionPrincipal;
 import io.github.thiagojosetj.portfolio.identity.security.WalletMode;
@@ -71,16 +72,29 @@ class PortfolioSimulationSnapshotMvcTest {
                         0,
                         "100.0000",
                         new BigDecimal("0.02"),
+                        new BigDecimal("-0.98"),
                         new BigDecimal("100.0000"),
                         new BigDecimal("0.0000"),
                         true,
-                        List.of()))));
+                        List.of(
+                            new PositionValue(
+                                UUID.randomUUID(),
+                                "Ativo A",
+                                null,
+                                "1.0000000000",
+                                new BigDecimal("0.02"),
+                                new BigDecimal("-0.98"),
+                                false,
+                                NOW,
+                                "MANUAL"))))));
 
     mvc.perform(get(PATH).with(authentication(auth())))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.currency").value("BRL"))
         .andExpect(jsonPath("$.totalAmount").value("0.02"))
         .andExpect(jsonPath("$.classes[0].currentAmount").value("0.02"))
+        .andExpect(jsonPath("$.classes[0].unrealizedResult").value("-0.98"))
+        .andExpect(jsonPath("$.classes[0].positions[0].unrealizedResult").value("-0.98"))
         .andExpect(jsonPath("$.classes[0].currentPercentage").value("100.0000"))
         .andExpect(jsonPath("$.classes[0].deviationPercentagePoints").value("0.0000"))
         .andExpect(jsonPath("$.classes[0].targetPercentage").value("100.0000"));

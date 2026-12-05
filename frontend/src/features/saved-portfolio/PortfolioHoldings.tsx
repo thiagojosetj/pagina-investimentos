@@ -927,6 +927,14 @@ export function PortfolioHoldings({
                             : `R$ ${decimalLabel(item.currentAmount)}`}
                         </strong>
                       </p>
+                      <p>
+                        Resultado não realizado estimado:{' '}
+                        <strong>
+                          {item.unrealizedResult === null
+                            ? 'Avaliação incompleta'
+                            : `R$ ${decimalLabel(item.unrealizedResult)}`}
+                        </strong>
+                      </p>
                       {item.positions.length === 0 ? (
                         <p className="wallet-empty">
                           Nenhuma posição nesta classe.
@@ -944,6 +952,12 @@ export function PortfolioHoldings({
                                   ? 'Sem cotação para esta posição'
                                   : `R$ ${decimalLabel(position.marketValue)}`}
                               </span>
+                              <small>
+                                Resultado estimado:{' '}
+                                {position.unrealizedResult === null
+                                  ? 'Indisponível sem cotação'
+                                  : `R$ ${decimalLabel(position.unrealizedResult)}`}
+                              </small>
                               {position.quotedAt && (
                                 <small>
                                   Fonte: {position.source} · Cotação de{' '}

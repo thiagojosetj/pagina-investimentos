@@ -57,6 +57,7 @@ public class PortfolioSimulationSnapshotController {
       int displayOrder,
       String targetPercentage,
       String currentAmount,
+      String unrealizedResult,
       String currentPercentage,
       String deviationPercentagePoints,
       boolean complete,
@@ -68,6 +69,7 @@ public class PortfolioSimulationSnapshotController {
           value.displayOrder(),
           value.targetPercentage(),
           value.currentAmount() == null ? null : value.currentAmount().toPlainString(),
+          value.unrealizedResult() == null ? null : value.unrealizedResult().toPlainString(),
           value.currentPercentage() == null ? null : value.currentPercentage().toPlainString(),
           value.deviationPercentagePoints() == null
               ? null
@@ -83,6 +85,7 @@ public class PortfolioSimulationSnapshotController {
       String code,
       String quantity,
       String marketValue,
+      String unrealizedResult,
       boolean missingQuote,
       Instant quotedAt,
       String source) {
@@ -93,6 +96,7 @@ public class PortfolioSimulationSnapshotController {
           value.code(),
           value.quantity(),
           value.marketValue() == null ? null : value.marketValue().toPlainString(),
+          value.unrealizedResult() == null ? null : value.unrealizedResult().toPlainString(),
           value.missingQuote(),
           value.quotedAt(),
           value.source());
