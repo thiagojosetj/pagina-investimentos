@@ -1,7 +1,9 @@
 package io.github.thiagojosetj.portfolio.holdings.application;
 
+import io.github.thiagojosetj.portfolio.holdings.domain.ManualQuote;
 import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -17,5 +19,13 @@ public final class HoldingsViews {
 
   public record PurchaseResult(boolean created, PurchaseView purchase) {}
 
-  public record PositionView(AssetView asset, PositionAmounts amounts) {}
+  public record QuoteView(UUID id, UUID assetId, ManualQuote facts, Instant receivedAt) {}
+
+  public record QuoteResult(boolean created, QuoteView quote) {}
+
+  public record PositionView(AssetView asset, PositionAmounts amounts, QuoteView latestQuote) {
+    public BigDecimal marketValue() {
+      return latestQuote == null ? null : latestQuote.facts().marketValue(amounts.quantity());
+    }
+  }
 }

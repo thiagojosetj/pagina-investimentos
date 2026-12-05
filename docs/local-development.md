@@ -297,7 +297,7 @@ O Vite pode responder HTTP 502 quando a API na porta `8080` não está em execu�
 
 ## 9. Testar a primeira carteira salva
 
-Esta fatia salva **nome, classes e metas**; ainda não registra ativos, compras, vendas, cotações ou saldo. Use somente exemplos fictícios. Não altera os ativos sintéticos da demonstração nem preenche automaticamente o simulador.
+A Carteira salva nome, classes, metas, ativos, movimentações e cotações manuais no PostgreSQL. Use somente dados fictícios no ambiente local.
 
 1. Inicie o Docker Desktop intencionalmente e, na raiz, execute `docker compose up -d --wait postgres`.
 2. No IntelliJ, escolha `Local Wallet + Frontend`. Não deixe outro backend ocupando a porta 8080.
@@ -305,7 +305,9 @@ Esta fatia salva **nome, classes e metas**; ainda não registra ativos, compras,
 4. Crie uma carteira de exemplo; ela começa com Ações 40%, FIIs 25%, ETFs 15% e Renda fixa 20%.
 5. Edite nomes e percentuais mantendo a soma exatamente 100%; salve e recarregue a página. Os dados devem permanecer no PostgreSQL.
 6. Teste soma inválida, adição/remoção de classes e duas abas salvando a mesma carteira. Uma versão antiga deve receber conflito, sem sobrescrever silenciosamente a nova.
-7. Saia e recarregue: dados privados não devem continuar aparecendo sem uma nova sessão. Este perfil usa sempre a mesma identidade fictícia; não demonstra dois usuários distintos pela interface.
+7. Cadastre um ativo fictício e registre uma compra de 3,5 unidades. Confira que o valor estimado está indisponível enquanto falta uma cotação.
+8. Em **Adicionar cotação manual**, use o preço `10,12345678` e uma data de referência passada com fuso, como `2026-11-10T15:00:00-03:00`. Após salvar e recarregar, confira a estimativa de R$ 35,43, a fonte manual e a referência em UTC.
+9. Saia e recarregue para conferir que os dados ficam protegidos até uma nova sessão. Este perfil usa uma única identidade fictícia.
 
 Pelo terminal, substitua somente a execução do backend:
 

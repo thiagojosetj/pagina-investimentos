@@ -691,6 +691,8 @@ const syntheticPosition = {
   quantity: '3.0000000000',
   totalCost: '62.00',
   averagePrice: '20.66666667',
+  latestQuote: null,
+  marketValue: null,
 }
 const tradeDate = '2026-11-10'
 const purchaseResponse = {

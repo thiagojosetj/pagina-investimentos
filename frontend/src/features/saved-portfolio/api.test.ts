@@ -152,6 +152,8 @@ const position = {
   quantity: '5.0000000000',
   totalCost: '83.00',
   averagePrice: '16.60000000',
+  latestQuote: null,
+  marketValue: null,
 }
 
 function mutationServer(result: unknown, status: number) {

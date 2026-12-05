@@ -71,7 +71,17 @@ O autor autorizou começar esta fatia em 1º de outubro de 2026. A aba Carteira 
 
 `local-wallet` oferece uma identidade fictícia em loopback para testar PostgreSQL, sessão, recarregamento e logout. `wallet` usa Google OIDC, sem fallback de identidade, e exige origem HTTPS/configuração externa. Sessões JDBC compartilham o PostgreSQL e usam cookie protegido, CSRF e expiração. O ambiente público `demo` mantém somente as consultas sintéticas e o simulador; a aba Carteira explica que persistência não está habilitada.
 
-Ainda não há posições ou movimentações na carteira salva. O simulador continua recebendo o cenário informado na tela; carregar posições reais dependerá dos incrementos de ativos/avaliações. Não há cotação, provento ou indicador ficticiamente atribuído a uma carteira do usuário.
+A Carteira permite registrar compras, vendas e cotações manuais para ativos cadastrados pelo usuário. As posições são reconstruídas a partir das movimentações salvas. O simulador continua recebendo o cenário informado na tela.
+
+### Cotação manual e valor estimado
+
+A cotação é um registro imutável associado ao ativo da carteira. O backend multiplica a quantidade derivada pelo preço unitário em `BigDecimal` e arredonda uma única vez para duas casas com `HALF_UP`. Sem uma cotação, o valor fica indisponível. Uma posição zerada com cotação vale `0.00`. A interface mostra a cotação usada, a fonte manual e a data de referência em UTC, com aviso de possível defasagem.
+
+- `POST /api/v1/portfolios/{portfolioId}/assets/{assetId}/quotes` exige sessão, CSRF e o cabeçalho `Idempotency-Key` de até 64 caracteres. Aceita `unitPrice` como string decimal com ponto, valor maior que zero até R$ 1 bilhão e até oito casas decimais. `quotedAt` deve ser uma string ISO 8601 com data, hora, minutos e deslocamento explícito ou `Z`. Segundos e frações de até nove casas são opcionais. O ano em UTC deve ficar entre `0000` e `9999`. A referência deve ser igual ou anterior ao recebimento.
+- A resposta contém `id`, `assetId`, `unitPrice`, `quotedAt`, `receivedAt`, `source` (`MANUAL`) e `currency` (`BRL`). Os instantes são normalizados para UTC. Uma criação retorna `201`. Uma repetição equivalente no mesmo ativo e com a mesma chave retorna `200` e a cotação original, inclusive com outro deslocamento para o mesmo instante ou zeros decimais adicionais. Reutilizar a chave da mesma carteira para outra cotação retorna `409`. Carteira ou ativo indisponível para o titular retorna `404`.
+- `GET /api/v1/portfolios/{portfolioId}/positions` inclui `latestQuote` e `marketValue` em cada posição. A seleção usa, em ordem decrescente, instante de referência, instante de recebimento e sequência interna do registro. `marketValue` é uma string com duas casas, sem o teto unitário da cotação. Ambos os campos são `null` quando inexiste cotação.
+- Se a resposta se perder, o formulário preserva a chave e os dados para reenvio enquanto a página estiver aberta. Ao recarregar, a Carteira recupera a última cotação aplicável. Uma cotação retroativa pode ficar fora dessa leitura.
+- Consolidação da carteira, desvios, rentabilidade e preenchimento do simulador continuam no roadmap.
 
 ## 4. Fora do MVP
 

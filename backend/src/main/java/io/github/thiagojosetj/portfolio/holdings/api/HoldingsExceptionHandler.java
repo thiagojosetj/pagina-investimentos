@@ -25,7 +25,7 @@ public class HoldingsExceptionHandler {
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.CONFLICT,
-            "A chave de idempotência já foi usada para registrar outra movimentação.");
+            "A chave de idempotência já foi usada para registrar outros dados.");
     problem.setType(URI.create("urn:problem:idempotency-conflict"));
     problem.setTitle("Chave de idempotência em uso");
     problem.setProperty("code", "idempotency-conflict");

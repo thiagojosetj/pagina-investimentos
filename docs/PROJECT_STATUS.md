@@ -1,5 +1,15 @@
 # Status do projeto
 
+## INC-015 — Cotação manual e valor estimado por posição
+
+A Carteira registra cotações imutáveis em BRL. A API seleciona a referência mais recente e usa o instante de recebimento e a sequência do registro para desempatar. A posição mostra a estimativa calculada pelo backend, a fonte manual e a data de referência em UTC. As regras estão na [especificação](PROJECT_SPEC.md#cotação-manual-e-valor-estimado).
+
+Os testes focados passaram em 64 casos de domínio, API e integração com PostgreSQL 18.6, incluindo Flyway V5. A verificação frontend passou em 181 testes e conferiu formatação, lint, tipos e build. O formulário permite reenvio com a mesma chave e os mesmos dados enquanto a página permanece aberta. Recarregar recupera a última cotação aplicável, mas encerra esse rascunho.
+
+A implementação está disponível para verificação local. O dashboard consolidado e o preenchimento do simulador seguem no roadmap.
+
+**Atualizado em** 3 de dezembro de 2026.
+
 ## INC-014 — venda manual e movimentações
 
 A leitura das posições de uma carteira própria foi otimizada localmente. A API executa uma consulta para carteiras sem ativos e duas para carteiras com ativos, carregando os históricos em lote. O cálculo e a ordenação das movimentações continuam no backend; a leitura usa o mesmo snapshot transacional. A alteração ainda não foi publicada.

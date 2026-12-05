@@ -3,6 +3,8 @@ package io.github.thiagojosetj.portfolio.holdings.persistence;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.AssetView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PositionView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
+import io.github.thiagojosetj.portfolio.holdings.domain.ManualQuote;
 import io.github.thiagojosetj.portfolio.holdings.domain.PositionAmounts;
 import io.github.thiagojosetj.portfolio.holdings.domain.PurchaseAmounts;
 import java.math.BigDecimal;
@@ -12,6 +14,7 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -210,14 +213,77 @@ public class PortfolioHoldingsRepository {
         .single();
   }
 
+  public boolean insertQuote(UUID portfolio, UUID author, String key, QuoteView quote) {
+    var facts = quote.facts();
+    return jdbc.sql(
+                """
+        INSERT INTO portfolio_quote (
+            id, portfolio_id, asset_id, unit_price, quoted_at, quoted_at_nanos,
+            received_at, received_at_nanos, idempotency_key, created_by
+        ) VALUES (:id, :portfolio, :asset, :price, :quoted, :nanos, :received, :receivedNanos, :key, :author)
+        ON CONFLICT (portfolio_id, idempotency_key) DO NOTHING
+        """)
+            .param("id", quote.id())
+            .param("portfolio", portfolio)
+            .param("asset", quote.assetId())
+            .param("price", facts.unitPrice())
+            .param(
+                "quoted", facts.quotedAt().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC))
+            .param("nanos", facts.quotedAt().getNano() % 1000)
+            .param(
+                "received",
+                quote.receivedAt().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC))
+            .param("receivedNanos", quote.receivedAt().getNano() % 1000)
+            .param("key", key)
+            .param("author", author)
+            .update()
+        == 1;
+  }
+
+  public Optional<QuoteView> findQuote(UUID portfolio, String key) {
+    return jdbc.sql(
+            """
+        SELECT id AS quote_id, asset_id, unit_price, quoted_at, quoted_at_nanos, received_at, received_at_nanos
+        FROM portfolio_quote WHERE portfolio_id = :portfolio AND idempotency_key = :key
+        """)
+        .param("portfolio", portfolio)
+        .param("key", key)
+        .query((row, index) -> quote(row, row.getObject("asset_id", UUID.class)))
+        .optional();
+  }
+
+  private static QuoteView quote(ResultSet row, UUID assetId) throws SQLException {
+    UUID id = row.getObject("quote_id", UUID.class);
+    if (id == null) return null;
+    var quotedAt =
+        row.getObject("quoted_at", OffsetDateTime.class)
+            .toInstant()
+            .plusNanos(row.getInt("quoted_at_nanos"));
+    return new QuoteView(
+        id,
+        assetId,
+        new ManualQuote(row.getBigDecimal("unit_price"), quotedAt),
+        row.getObject("received_at", OffsetDateTime.class)
+            .toInstant()
+            .plusNanos(row.getInt("received_at_nanos")));
+  }
+
   public List<Optional<PositionView>> findOwnedPositionRows(UUID owner, UUID portfolio) {
     // Keep the portfolio row on an empty asset list.
     return jdbc.sql(
             """
-        SELECT a.id AS asset_id, a.name, a.code, a.allocation_class_id, c.name AS class_name
+        SELECT a.id AS asset_id, a.name, a.code, a.allocation_class_id, c.name AS class_name,
+               q.id AS quote_id, q.unit_price, q.quoted_at, q.quoted_at_nanos, q.received_at, q.received_at_nanos
         FROM portfolio p
         LEFT JOIN portfolio_asset a ON a.portfolio_id = p.id
         LEFT JOIN allocation_class c ON c.portfolio_id = p.id AND c.id = a.allocation_class_id
+        LEFT JOIN LATERAL (
+          SELECT id, unit_price, quoted_at, quoted_at_nanos, received_at, received_at_nanos
+          FROM portfolio_quote
+          WHERE portfolio_id = p.id AND asset_id = a.id
+          ORDER BY quoted_at DESC, quoted_at_nanos DESC, received_at DESC, received_at_nanos DESC, quote_order DESC
+          LIMIT 1
+        ) q ON TRUE
         WHERE p.owner_user_id = :owner AND p.id = :portfolio
         ORDER BY a.name, a.id
         """)
@@ -240,6 +306,7 @@ public class PortfolioHoldingsRepository {
             row.getObject("allocation_class_id", UUID.class),
             row.getString("class_name"));
     return Optional.of(
-        new PositionView(asset, PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO)));
+        new PositionView(
+            asset, PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO), quote(row, assetId)));
   }
 }

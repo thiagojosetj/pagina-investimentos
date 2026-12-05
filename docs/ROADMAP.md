@@ -216,14 +216,14 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 - **Verificações:** venda total/parcial, ordem temporal e concorrência básica.
 - **Definition of Done:** posição reconstruída corretamente e teste de regressão para overselling.
 
-### INC-015 — Cotação manual e dashboard
+### INC-015 — Cotação manual e valor estimado por posição
 
-- **Status:** proposto.
-- **Objetivo:** informar cotação com timestamp/origem e alimentar valor de mercado das posições, desvios e simulador persistido.
+- **Status:** implementado localmente nesta versão.
+- **Objetivo:** registrar cotação manual em BRL por ativo e mostrar o valor estimado da posição na Carteira.
 - **Dependências:** INC-013 e INC-014.
-- **Critérios de aceite:** fonte `MANUAL`, possível defasagem visível e estados sem cotação tratados.
-- **Verificações:** regras de valuation, API, UI responsiva e isolamento entre usuários.
-- **Definition of Done:** primeiro fluxo estável de cadastro até planejamento do aporte.
+- **Critérios de aceite:** histórico imutável e idempotente, escolha da cotação por referência e recebimento, fonte `MANUAL`, possível defasagem visível e valor indisponível quando falta cotação.
+- **Verificações:** precisão, sessão e CSRF, API, PostgreSQL com concorrência, isolamento entre usuários e fluxo de interface. Os resultados locais estão no [status do projeto](PROJECT_STATUS.md#inc-015--cotação-manual-e-valor-estimado-por-posição).
+- **Definition of Done:** usuário registra e recupera a cotação e a estimativa por posição. Dashboard e integração com o simulador seguem em INC-017 e INC-024.
 
 ## Fase 4 — Acompanhamento da carteira
 

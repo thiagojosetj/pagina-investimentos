@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.AssetView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PositionView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
+import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioHoldingsService;
 import io.github.thiagojosetj.portfolio.identity.security.SessionPrincipal;
 import java.util.List;
@@ -70,6 +71,50 @@ public class PortfolioHoldingsController {
             request.fee());
     return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
         .body(PurchaseResponse.from(result.purchase()));
+  }
+
+  @PostMapping("/assets/{assetId}/quotes")
+  public ResponseEntity<QuoteResponse> recordQuote(
+      @AuthenticationPrincipal SessionPrincipal user,
+      @PathVariable UUID portfolioId,
+      @PathVariable UUID assetId,
+      @RequestHeader(name = "Idempotency-Key", required = false) String key,
+      @RequestBody CreateQuoteRequest request) {
+    var result =
+        service.recordQuote(
+            user.userId(), portfolioId, assetId, key, request.unitPrice(), request.quotedAt());
+    return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+        .body(QuoteResponse.from(result.quote()));
+  }
+
+  public record CreateQuoteRequest(
+      @JsonDeserialize(using = StrictStringDeserializer.class) String unitPrice,
+      @JsonDeserialize(using = StrictStringDeserializer.class) String quotedAt) {
+    @JsonAnySetter
+    public void rejectUnknown(String name, Object value) {
+      throw new IllegalArgumentException("Campo não reconhecido.");
+    }
+  }
+
+  public record QuoteResponse(
+      UUID id,
+      UUID assetId,
+      String unitPrice,
+      String quotedAt,
+      String receivedAt,
+      String source,
+      String currency) {
+    static QuoteResponse from(QuoteView quote) {
+      if (quote == null) return null;
+      return new QuoteResponse(
+          quote.id(),
+          quote.assetId(),
+          quote.facts().unitPrice().toPlainString(),
+          quote.facts().quotedAt().toString(),
+          quote.receivedAt().toString(),
+          "MANUAL",
+          "BRL");
+    }
   }
 
   @GetMapping("/positions")
@@ -200,10 +245,13 @@ public class PortfolioHoldingsController {
       String allocationClassName,
       String quantity,
       String totalCost,
-      String averagePrice) {
+      String averagePrice,
+      QuoteResponse latestQuote,
+      String marketValue) {
     static PositionResponse from(PositionView position) {
       var asset = position.asset();
       var amounts = position.amounts();
+      var marketValue = position.marketValue();
       return new PositionResponse(
           asset.id(),
           asset.name(),
@@ -212,7 +260,9 @@ public class PortfolioHoldingsController {
           asset.allocationClassName(),
           amounts.quantity().toPlainString(),
           amounts.totalCost().toPlainString(),
-          amounts.averagePrice() == null ? null : amounts.averagePrice().toPlainString());
+          amounts.averagePrice() == null ? null : amounts.averagePrice().toPlainString(),
+          QuoteResponse.from(position.latestQuote()),
+          marketValue == null ? null : marketValue.toPlainString());
     }
   }
 }
