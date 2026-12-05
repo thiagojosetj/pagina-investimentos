@@ -49,10 +49,15 @@ class PortfolioSimulationSnapshotServiceTest {
     assertThat(snapshot.capturedAt()).isEqualTo(NOW);
     assertThat(snapshot.classes()).hasSize(2);
     assertThat(snapshot.classes().getFirst().currentAmount()).isEqualByComparingTo("0.02");
+    assertThat(snapshot.classes().getFirst().unrealizedResult()).isEqualByComparingTo("-1.98");
+    assertThat(snapshot.classes().getFirst().positions())
+        .extracting(PortfolioSimulationSnapshotService.PositionValue::unrealizedResult)
+        .containsExactly(new BigDecimal("-0.99"), new BigDecimal("-0.99"));
     assertThat(snapshot.classes().getFirst().positions())
         .extracting(PortfolioSimulationSnapshotService.PositionValue::marketValue)
         .containsExactly(new BigDecimal("0.01"), new BigDecimal("0.01"));
     assertThat(snapshot.classes().get(1).currentAmount()).isEqualByComparingTo("0.00");
+    assertThat(snapshot.classes().get(1).unrealizedResult()).isEqualByComparingTo("0.00");
     assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.02");
     assertThat(snapshot.classes().getFirst().currentPercentage()).isEqualByComparingTo("100.0000");
     assertThat(snapshot.classes().getFirst().deviationPercentagePoints())
@@ -81,6 +86,22 @@ class PortfolioSimulationSnapshotServiceTest {
     assertThat(snapshot.classes().get(1).currentPercentage()).isEqualByComparingTo("66.6667");
     assertThat(snapshot.classes().get(1).deviationPercentagePoints())
         .isEqualByComparingTo("26.6667");
+  }
+
+  @Test
+  void netsPositiveAndNegativeResultsWithinOneClass() {
+    when(management.findPortfolio(owner, portfolio)).thenReturn(portfolioView());
+    when(holdings.findPositions(owner, portfolio))
+        .thenReturn(
+            List.of(
+                position(stocks, "Ganho", "1", "1.20"), position(stocks, "Perda", "1", "0.70")));
+
+    var snapshot = service.read(owner, portfolio);
+
+    assertThat(snapshot.classes().getFirst().unrealizedResult()).isEqualByComparingTo("-0.10");
+    assertThat(snapshot.classes().getFirst().positions())
+        .extracting(PortfolioSimulationSnapshotService.PositionValue::unrealizedResult)
+        .containsExactly(new BigDecimal("0.20"), new BigDecimal("-0.30"));
   }
 
   @Test
@@ -133,9 +154,13 @@ class PortfolioSimulationSnapshotServiceTest {
 
     assertThat(snapshot.classes().getFirst().complete()).isFalse();
     assertThat(snapshot.classes().getFirst().currentAmount()).isNull();
+    assertThat(snapshot.classes().getFirst().unrealizedResult()).isNull();
     assertThat(snapshot.classes().getFirst().positions().getFirst().missingQuote()).isTrue();
     assertThat(snapshot.classes().get(1).complete()).isTrue();
     assertThat(snapshot.classes().get(1).currentAmount()).isEqualByComparingTo("0.00");
+    assertThat(snapshot.classes().get(1).unrealizedResult()).isEqualByComparingTo("0.00");
+    assertThat(snapshot.classes().get(1).positions().getFirst().unrealizedResult())
+        .isEqualByComparingTo("0.00");
     assertThat(snapshot.totalAmount()).isNull();
     assertThat(snapshot.classes())
         .allSatisfy(

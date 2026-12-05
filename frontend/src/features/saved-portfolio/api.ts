@@ -513,6 +513,8 @@ export async function readSimulationSnapshot(
         Number.isInteger(item.displayOrder) &&
         isDecimal(item.targetPercentage, 4) &&
         (item.currentAmount === null || isDecimal(item.currentAmount, 2)) &&
+        (item.unrealizedResult === null ||
+          isSignedDecimal(item.unrealizedResult, 2)) &&
         (item.currentPercentage === null ||
           isDecimal(item.currentPercentage, 4)) &&
         (item.deviationPercentagePoints === null ||
@@ -528,6 +530,8 @@ export async function readSimulationSnapshot(
             isDecimal(position.quantity, 10) &&
             (position.marketValue === null ||
               isDecimal(position.marketValue, 2)) &&
+            (position.unrealizedResult === null ||
+              isSignedDecimal(position.unrealizedResult, 2)) &&
             typeof position.missingQuote === 'boolean' &&
             (position.quotedAt === null || isUtcTimestamp(position.quotedAt)) &&
             (position.source === null || position.source === 'MANUAL'),

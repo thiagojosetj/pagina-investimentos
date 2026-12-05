@@ -60,10 +60,15 @@ class PortfolioSimulationSnapshotIntegrationTest {
 
     assertThat(snapshot.classes()).hasSize(2);
     assertThat(snapshot.classes().getFirst().currentAmount()).isEqualByComparingTo("0.02");
+    assertThat(snapshot.classes().getFirst().unrealizedResult()).isEqualByComparingTo("-0.98");
+    assertThat(snapshot.classes().getFirst().positions())
+        .extracting(position -> position.unrealizedResult())
+        .allSatisfy(result -> assertThat(result).isEqualByComparingTo("-0.49"));
     assertThat(snapshot.classes().getFirst().currentPercentage()).isEqualByComparingTo("100.0000");
     assertThat(snapshot.classes().getFirst().deviationPercentagePoints())
         .isEqualByComparingTo("40.0000");
     assertThat(snapshot.classes().get(1).currentAmount()).isEqualByComparingTo("0.00");
+    assertThat(snapshot.classes().get(1).unrealizedResult()).isEqualByComparingTo("0.00");
     assertThat(snapshot.classes().get(1).currentPercentage()).isEqualByComparingTo("0.0000");
     assertThat(snapshot.totalAmount()).isEqualByComparingTo("0.02");
     assertThat(snapshot.classes().getFirst().positions())

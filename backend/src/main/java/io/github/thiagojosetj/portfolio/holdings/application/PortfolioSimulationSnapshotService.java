@@ -50,12 +50,19 @@ public class PortfolioSimulationSnapshotService {
                               .map(PositionValue::marketValue)
                               .reduce(new BigDecimal("0.00"), BigDecimal::add)
                           : null;
+                  BigDecimal unrealizedResult =
+                      complete
+                          ? items.stream()
+                              .map(PositionValue::unrealizedResult)
+                              .reduce(new BigDecimal("0.00"), BigDecimal::add)
+                          : null;
                   return new ClassValue(
                       target.id(),
                       target.name(),
                       target.displayOrder(),
                       target.targetPercentage().toPlainString(),
                       amount,
+                      unrealizedResult,
                       null,
                       null,
                       complete,
@@ -84,6 +91,7 @@ public class PortfolioSimulationSnapshotService {
                           item.displayOrder(),
                           item.targetPercentage(),
                           item.currentAmount(),
+                          item.unrealizedResult(),
                           currentPercentage,
                           currentPercentage.subtract(new BigDecimal(item.targetPercentage())),
                           item.complete(),
@@ -105,6 +113,7 @@ public class PortfolioSimulationSnapshotService {
         position.asset().code(),
         position.amounts().quantity().toPlainString(),
         marketValue,
+        position.unrealizedResult(),
         missingQuote,
         quote == null ? null : quote.facts().quotedAt(),
         quote == null ? null : "MANUAL");
@@ -124,6 +133,7 @@ public class PortfolioSimulationSnapshotService {
       int displayOrder,
       String targetPercentage,
       BigDecimal currentAmount,
+      BigDecimal unrealizedResult,
       BigDecimal currentPercentage,
       BigDecimal deviationPercentagePoints,
       boolean complete,
@@ -135,6 +145,7 @@ public class PortfolioSimulationSnapshotService {
       String code,
       String quantity,
       BigDecimal marketValue,
+      BigDecimal unrealizedResult,
       boolean missingQuote,
       Instant quotedAt,
       String source) {}
