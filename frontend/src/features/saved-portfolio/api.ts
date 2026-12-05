@@ -2,6 +2,7 @@ import type {
   CreateAssetRequest,
   PortfolioAsset,
   PortfolioPosition,
+  PortfolioSimulationSnapshot,
   PurchaseRequest,
   QuoteRequest,
   RecordedQuote,
@@ -414,6 +415,53 @@ export async function readPortfolios(
     return invalidResponse()
   }
   return value.portfolios
+}
+
+export async function readSimulationSnapshot(
+  portfolioId: string,
+  signal: AbortSignal,
+): Promise<PortfolioSimulationSnapshot> {
+  const value = await request(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/simulation-snapshot`,
+    { signal },
+  )
+  if (
+    !isObject(value) ||
+    value.portfolioId !== portfolioId ||
+    typeof value.portfolioName !== 'string' ||
+    !Number.isSafeInteger(value.portfolioVersion) ||
+    value.currency !== 'BRL' ||
+    !isUtcTimestamp(value.capturedAt) ||
+    !Array.isArray(value.classes) ||
+    value.classes.length > 20 ||
+    !value.classes.every(
+      (item: unknown) =>
+        isObject(item) &&
+        typeof item.classId === 'string' &&
+        typeof item.name === 'string' &&
+        Number.isInteger(item.displayOrder) &&
+        isDecimal(item.targetPercentage, 4) &&
+        (item.currentAmount === null || isDecimal(item.currentAmount, 2)) &&
+        typeof item.complete === 'boolean' &&
+        Array.isArray(item.positions) &&
+        item.positions.every(
+          (position: unknown) =>
+            isObject(position) &&
+            typeof position.assetId === 'string' &&
+            typeof position.name === 'string' &&
+            (position.code === null || typeof position.code === 'string') &&
+            isDecimal(position.quantity, 10) &&
+            (position.marketValue === null ||
+              isDecimal(position.marketValue, 2)) &&
+            typeof position.missingQuote === 'boolean' &&
+            (position.quotedAt === null || isUtcTimestamp(position.quotedAt)) &&
+            (position.source === null || position.source === 'MANUAL'),
+        ),
+    )
+  ) {
+    return invalidResponse()
+  }
+  return value as unknown as PortfolioSimulationSnapshot
 }
 
 export async function startLocalSession(signal: AbortSignal): Promise<void> {

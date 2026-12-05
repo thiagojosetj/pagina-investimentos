@@ -22,6 +22,32 @@ export interface SavedPortfolio {
   targets: PortfolioTarget[]
 }
 
+export interface PortfolioSimulationSnapshot {
+  portfolioId: string
+  portfolioName: string
+  portfolioVersion: number
+  currency: 'BRL'
+  capturedAt: string
+  classes: Array<{
+    classId: string
+    name: string
+    displayOrder: number
+    targetPercentage: string
+    currentAmount: string | null
+    complete: boolean
+    positions: Array<{
+      assetId: string
+      name: string
+      code: string | null
+      quantity: string
+      marketValue: string | null
+      missingQuote: boolean
+      quotedAt: string | null
+      source: 'MANUAL' | null
+    }>
+  }>
+}
+
 export interface TargetDraft {
   key: string
   id: string | null

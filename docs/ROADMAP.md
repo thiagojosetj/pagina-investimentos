@@ -303,7 +303,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-024 — Simulador preenchido pela carteira salva
 
-- **Status:** proposto; comportamento geral solicitado pelo usuário, regra por ativo ainda pendente.
+- **Status:** implementado e validado localmente em 05/12/2026; regra por ativo continua pendente.
 - **Objetivo:** oferecer “usar minha carteira” para carregar posições avaliadas e metas do usuário sem redigitação.
 - **Dependências:** INC-009, INC-015 e autorização do INC-011.
 - **Critérios de aceite:** somente carteiras pertencentes ao usuário podem ser selecionadas; valores, fontes e instante da fotografia ficam visíveis; a simulação não altera a carteira.

@@ -1,6 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { simulateContribution } from './api'
+import {
+  WalletApiError,
+  readPortfolios,
+  readSession,
+  readSimulationSnapshot,
+} from '../saved-portfolio/api'
+import type {
+  PortfolioSimulationSnapshot,
+  SavedPortfolio,
+} from '../saved-portfolio/contracts'
 import type {
   AllocationResult,
   ContributionSimulationRequest,
@@ -109,6 +119,12 @@ function barWidth(value: string): string {
 
 function colorForIndex(index: number): string {
   return COLORS[index % COLORS.length]
+}
+
+function privateAccessLost(error: unknown): boolean {
+  return (
+    error instanceof WalletApiError && [401, 403, 404].includes(error.status)
+  )
 }
 
 function PortfolioStrip({
@@ -310,8 +326,10 @@ function SimulationResult({
 
 export function ContributionSimulator({
   initialPreset,
+  active = true,
 }: {
   initialPreset?: SimulationDraftPreset
+  active?: boolean
 }) {
   const [allocations, setAllocations] = useState<DraftAllocation[]>(() =>
     (initialPreset?.allocations ?? INITIAL_ALLOCATIONS).map((allocation) => ({
@@ -331,6 +349,21 @@ export function ContributionSimulator({
   const [resultVersion, setResultVersion] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [walletPortfolios, setWalletPortfolios] = useState<SavedPortfolio[]>([])
+  const [walletLoading, setWalletLoading] = useState(false)
+  const [walletError, setWalletError] = useState<string | null>(null)
+  const [walletMode, setWalletMode] = useState(false)
+  const [snapshot, setSnapshot] = useState<PortfolioSimulationSnapshot | null>(
+    null,
+  )
+  const [selectedPortfolioId, setSelectedPortfolioId] = useState('')
+  const walletRequest = useRef<AbortController | null>(null)
+  const manualDraft = useRef<{
+    allocations: DraftAllocation[]
+    contribution: string
+    includeSales: boolean
+    isDemoPreset: boolean
+  } | null>(null)
   const nextClassNumber = useRef(
     Math.max(5, (initialPreset?.allocations.length ?? 4) + 1),
   )
@@ -342,9 +375,34 @@ export function ContributionSimulator({
     () => () => {
       activeRequest.current?.abort()
       activeRequest.current = null
+      walletRequest.current?.abort()
     },
     [],
   )
+
+  useEffect(() => {
+    if (active || (!walletMode && !snapshot)) return
+    const frame = window.requestAnimationFrame(() => {
+      walletRequest.current?.abort()
+      activeRequest.current?.abort()
+      setWalletMode(false)
+      setWalletPortfolios([])
+      setSnapshot(null)
+      setSelectedPortfolioId('')
+      setWalletError(null)
+      setWalletLoading(false)
+      if (manualDraft.current) {
+        setAllocations(manualDraft.current.allocations)
+        setContribution(manualDraft.current.contribution)
+        setIncludeSales(manualDraft.current.includeSales)
+        setIsDemoPreset(manualDraft.current.isDemoPreset)
+        manualDraft.current = null
+      }
+      setResult(null)
+      setIsLoading(false)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [active, walletMode, snapshot])
 
   useLayoutEffect(() => {
     const classId = pendingFocusClassId.current
@@ -417,6 +475,7 @@ export function ContributionSimulator({
   }
 
   function restoreExample() {
+    if (walletMode) leaveWalletMode()
     invalidateSimulation()
     setAllocations(INITIAL_ALLOCATIONS.map((allocation) => ({ ...allocation })))
     setContribution('2000,00')
@@ -445,8 +504,132 @@ export function ContributionSimulator({
     }
   }
 
+  function leaveWalletMode() {
+    walletRequest.current?.abort()
+    walletRequest.current = null
+    invalidateSimulation()
+    setWalletMode(false)
+    setWalletPortfolios([])
+    setSnapshot(null)
+    setSelectedPortfolioId('')
+    setWalletError(null)
+    setWalletLoading(false)
+    if (manualDraft.current) {
+      setAllocations(manualDraft.current.allocations)
+      setContribution(manualDraft.current.contribution)
+      setIncludeSales(manualDraft.current.includeSales)
+      setIsDemoPreset(manualDraft.current.isDemoPreset)
+      manualDraft.current = null
+    }
+  }
+
+  async function enterWalletMode() {
+    walletRequest.current?.abort()
+    const controller = new AbortController()
+    walletRequest.current = controller
+    setWalletLoading(true)
+    setWalletError(null)
+    try {
+      const session = await readSession(controller.signal)
+      if (!session.authenticated || !session.walletAvailable) {
+        throw new Error('Entre na aba Carteira para usar uma carteira salva.')
+      }
+      const portfolios = await readPortfolios(controller.signal)
+      if (walletRequest.current !== controller) return
+      manualDraft.current = {
+        allocations: allocations.map((allocation) => ({ ...allocation })),
+        contribution,
+        includeSales,
+        isDemoPreset,
+      }
+      invalidateSimulation()
+      setWalletPortfolios(portfolios)
+      setWalletMode(true)
+      setSnapshot(null)
+      setSelectedPortfolioId('')
+      setIsDemoPreset(false)
+    } catch (failure) {
+      if (walletRequest.current === controller) {
+        setWalletError(
+          failure instanceof Error
+            ? failure.message
+            : 'Não foi possível consultar suas carteiras.',
+        )
+      }
+    } finally {
+      if (walletRequest.current === controller) {
+        walletRequest.current = null
+        setWalletLoading(false)
+      }
+    }
+  }
+
+  async function loadWalletSnapshot(portfolioId: string) {
+    walletRequest.current?.abort()
+    invalidateSimulation()
+    setSnapshot(null)
+    setAllocations([])
+    setSelectedPortfolioId(portfolioId)
+    setWalletError(null)
+    if (!portfolioId) return
+    const controller = new AbortController()
+    walletRequest.current = controller
+    setWalletLoading(true)
+    try {
+      const value = await readSimulationSnapshot(portfolioId, controller.signal)
+      if (walletRequest.current !== controller) return
+      setSnapshot(value)
+      setAllocations(
+        value.classes.map((item) => ({
+          classId: item.classId,
+          name: item.name,
+          currentAmount: item.currentAmount?.replace('.', ',') ?? '',
+          targetPercentage: item.targetPercentage.replace('.', ','),
+        })),
+      )
+    } catch (failure) {
+      if (walletRequest.current === controller) {
+        const message =
+          failure instanceof Error
+            ? failure.message
+            : 'Não foi possível atualizar a fotografia da carteira.'
+        if (privateAccessLost(failure)) leaveWalletMode()
+        setWalletError(message)
+      }
+    } finally {
+      if (walletRequest.current === controller) {
+        walletRequest.current = null
+        setWalletLoading(false)
+      }
+    }
+  }
+
+  const snapshotIssue =
+    snapshot?.classes.length === 0
+      ? 'Defina as classes e metas da carteira antes de simular.'
+      : snapshot?.classes
+          .map((item) => {
+            const missing = item.positions.find(
+              (position) => position.missingQuote,
+            )
+            if (missing)
+              return `Lance uma cotação para ${missing.name} na aba Carteira antes de simular.`
+            if (item.name.length > 60)
+              return `Renomeie a classe ${item.name} na aba Carteira para até 60 caracteres antes de simular.`
+            if (item.currentAmount === null)
+              return `A avaliação de ${item.name} está incompleta.`
+            if (!/^(?:0|[1-9]\d{0,14})\.\d{2}$/.test(item.currentAmount))
+              return `O valor de ${item.name} excede o limite de 15 dígitos inteiros do simulador.`
+            return null
+          })
+          .find((issue) => issue !== null)
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (walletMode && (!snapshot || snapshotIssue)) {
+      setError(snapshotIssue ?? 'Escolha uma carteira para criar a fotografia.')
+      return
+    }
     activeRequest.current?.abort()
     const requestController = new AbortController()
     activeRequest.current = requestController
@@ -466,6 +649,24 @@ export function ContributionSimulator({
     }
 
     try {
+      if (walletMode) {
+        const session = await readSession(requestController.signal)
+        if (!session.authenticated || !session.walletAvailable) {
+          throw new WalletApiError(
+            401,
+            'Sua sessão mudou. Entre novamente e atualize a fotografia.',
+          )
+        }
+        const owned = await readPortfolios(requestController.signal)
+        if (
+          !owned.some((portfolio) => portfolio.id === snapshot?.portfolioId)
+        ) {
+          throw new WalletApiError(
+            404,
+            'Esta carteira não está mais disponível para sua sessão.',
+          )
+        }
+      }
       const simulation = await simulateContribution(
         request,
         requestController.signal,
@@ -479,6 +680,15 @@ export function ContributionSimulator({
         activeRequest.current === requestController &&
         !(caughtError instanceof Error && caughtError.name === 'AbortError')
       ) {
+        if (walletMode && privateAccessLost(caughtError)) {
+          leaveWalletMode()
+          setWalletError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : 'Sua sessão mudou. Entre novamente para continuar.',
+          )
+          return
+        }
         setResult(null)
         setError(
           caughtError instanceof Error
@@ -519,6 +729,88 @@ export function ContributionSimulator({
           </button>
         </div>
 
+        <div className="simulator-wallet-source">
+          {walletMode ? (
+            <>
+              <label htmlFor="simulation-portfolio">Carteira salva</label>
+              <select
+                id="simulation-portfolio"
+                disabled={walletLoading}
+                onChange={(event) =>
+                  void loadWalletSnapshot(event.target.value)
+                }
+                value={selectedPortfolioId}
+              >
+                <option value="">Escolha uma carteira</option>
+                {walletPortfolios.map((portfolio) => (
+                  <option key={portfolio.id} value={portfolio.id}>
+                    {portfolio.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                disabled={walletLoading || !selectedPortfolioId}
+                onClick={() => void loadWalletSnapshot(selectedPortfolioId)}
+                type="button"
+              >
+                Atualizar fotografia
+              </button>
+              <button onClick={leaveWalletMode} type="button">
+                Voltar ao modo manual
+              </button>
+              {walletPortfolios.length === 0 && !walletLoading ? (
+                <p role="status">
+                  Crie uma carteira na aba Carteira para começar.
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <button
+              disabled={walletLoading}
+              onClick={() => void enterWalletMode()}
+              type="button"
+            >
+              Usar minha carteira
+            </button>
+          )}
+          {walletLoading ? <p role="status">Consultando a carteira…</p> : null}
+          {walletError ? <p role="alert">{walletError}</p> : null}
+        </div>
+
+        {walletMode && snapshot ? (
+          <div className="simulator-wallet-snapshot" role="note">
+            <p>
+              Fotografia de {snapshot.portfolioName} em{' '}
+              <time dateTime={snapshot.capturedAt}>
+                {new Date(snapshot.capturedAt).toLocaleString('pt-BR')}
+              </time>
+              . Cotações manuais podem estar defasadas.
+            </p>
+            <ul>
+              {snapshot.classes.flatMap((item) =>
+                item.positions.map((position) => (
+                  <li key={position.assetId}>
+                    {item.name} · {position.name}:{' '}
+                    {position.marketValue === null
+                      ? 'sem avaliação'
+                      : formatCurrency(position.marketValue)}
+                    {position.quotedAt ? (
+                      <>
+                        {' '}
+                        · fonte {position.source} · cotação de{' '}
+                        <time dateTime={position.quotedAt}>
+                          {new Date(position.quotedAt).toLocaleString('pt-BR')}
+                        </time>
+                      </>
+                    ) : null}
+                  </li>
+                )),
+              )}
+            </ul>
+            {snapshotIssue ? <p role="alert">{snapshotIssue}</p> : null}
+          </div>
+        ) : null}
+
         {isDemoPreset ? (
           <p className="preset-notice" role="note">
             Cenário iniciado com valores sintéticos da visão geral, incluindo
@@ -554,6 +846,7 @@ export function ContributionSimulator({
                     }
                   }}
                   maxLength={60}
+                  readOnly={walletMode}
                   onChange={(event) =>
                     updateAllocation(index, 'name', event.target.value)
                   }
@@ -568,6 +861,7 @@ export function ContributionSimulator({
                   <b aria-hidden="true">R$</b>
                   <input
                     aria-label={`Valor atual de ${allocation.name}`}
+                    readOnly={walletMode}
                     inputMode="decimal"
                     onBlur={(event) =>
                       commitAllocationMoney(index, event.currentTarget.value)
@@ -596,6 +890,7 @@ export function ContributionSimulator({
                 <span className="input-with-suffix">
                   <input
                     aria-label={`Meta percentual de ${allocation.name}`}
+                    readOnly={walletMode}
                     inputMode="decimal"
                     onChange={(event) =>
                       updateAllocation(
@@ -614,7 +909,7 @@ export function ContributionSimulator({
               <button
                 aria-label={`Remover ${allocation.name}`}
                 className="remove-button"
-                disabled={allocations.length === 1}
+                disabled={walletMode || allocations.length === 1}
                 onClick={() => removeAllocation(index)}
                 title={`Remover ${allocation.name}`}
                 type="button"
@@ -628,7 +923,7 @@ export function ContributionSimulator({
         <div className="form-tools">
           <button
             className="add-button"
-            disabled={allocations.length >= 20}
+            disabled={walletMode || allocations.length >= 20}
             onClick={addAllocation}
             type="button"
           >
@@ -721,7 +1016,10 @@ export function ContributionSimulator({
         <button
           aria-busy={isLoading}
           className="submit-button"
-          disabled={isLoading}
+          disabled={
+            isLoading ||
+            (walletMode && (!snapshot || !!snapshotIssue || walletLoading))
+          }
           type="submit"
         >
           <span>{isLoading ? 'Calculando…' : 'Simular distribuição'}</span>

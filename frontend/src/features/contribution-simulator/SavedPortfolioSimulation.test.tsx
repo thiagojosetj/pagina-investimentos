@@ -1,0 +1,466 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ContributionSimulator } from './ContributionSimulator'
+import { simulateContribution } from './api'
+import {
+  WalletApiError,
+  readPortfolios,
+  readSession,
+  readSimulationSnapshot,
+} from '../saved-portfolio/api'
+import type { PortfolioSimulationSnapshot } from '../saved-portfolio/contracts'
+
+vi.mock('./api', () => ({ simulateContribution: vi.fn() }))
+vi.mock('../saved-portfolio/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../saved-portfolio/api')>()),
+  readPortfolios: vi.fn(),
+  readSession: vi.fn(),
+  readSimulationSnapshot: vi.fn(),
+}))
+
+const firstSnapshot: PortfolioSimulationSnapshot = {
+  portfolioId: 'portfolio-one',
+  portfolioName: 'Carteira fictícia',
+  portfolioVersion: 1,
+  currency: 'BRL',
+  capturedAt: '2026-12-01T12:00:00Z',
+  classes: [
+    {
+      classId: 'class-one',
+      name: 'Ações',
+      displayOrder: 0,
+      targetPercentage: '60.0000',
+      currentAmount: '0.02',
+      complete: true,
+      positions: [
+        {
+          assetId: 'asset-one',
+          name: 'Ativo A',
+          code: null,
+          quantity: '0.5',
+          marketValue: '0.01',
+          missingQuote: false,
+          quotedAt: '2026-11-30T12:00:00Z',
+          source: 'MANUAL',
+        },
+        {
+          assetId: 'asset-two',
+          name: 'Ativo B',
+          code: null,
+          quantity: '0.5',
+          marketValue: '0.01',
+          missingQuote: false,
+          quotedAt: '2026-11-30T12:00:00Z',
+          source: 'MANUAL',
+        },
+      ],
+    },
+    {
+      classId: 'class-two',
+      name: 'Fundos',
+      displayOrder: 1,
+      targetPercentage: '40.0000',
+      currentAmount: '0.00',
+      complete: true,
+      positions: [],
+    },
+  ],
+}
+
+beforeEach(() => {
+  vi.mocked(readSession).mockResolvedValue({
+    authenticated: true,
+    walletAvailable: true,
+    loginMode: 'local',
+  })
+  vi.mocked(readPortfolios).mockResolvedValue([
+    {
+      id: 'portfolio-one',
+      name: 'Carteira fictícia',
+      currency: 'BRL',
+      version: 1,
+      createdAt: '2026-12-01T12:00:00Z',
+      updatedAt: '2026-12-01T12:00:00Z',
+      targets: [],
+    },
+  ])
+  vi.mocked(readSimulationSnapshot).mockResolvedValue(firstSnapshot)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+async function choosePortfolio(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Usar minha carteira' }))
+  await screen.findByLabelText('Carteira salva')
+  await user.selectOptions(
+    screen.getByLabelText('Carteira salva'),
+    'portfolio-one',
+  )
+  await screen.findByText(/Fotografia de Carteira fictícia/)
+}
+
+describe('simulator with saved portfolio', () => {
+  it('shows an empty wallet without sending a simulation', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readPortfolios).mockResolvedValue([])
+    render(<ContributionSimulator />)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha carteira' }),
+    )
+
+    expect(
+      await screen.findByText(/Crie uma carteira na aba Carteira/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeDisabled()
+    expect(readSimulationSnapshot).not.toHaveBeenCalled()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('loads rounded class values without simulating and restores the manual draft', async () => {
+    const user = userEvent.setup()
+    render(<ContributionSimulator />)
+    await user.clear(screen.getByLabelText('Quanto você quer aportar?'))
+    await user.type(
+      screen.getByLabelText('Quanto você quer aportar?'),
+      '350,00',
+    )
+
+    await choosePortfolio(user)
+
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('0,02')
+    expect(screen.getByLabelText('Valor atual de Fundos')).toHaveValue('0,00')
+    expect(screen.getAllByText(/fonte MANUAL/)).toHaveLength(2)
+    expect(simulateContribution).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+    )
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('4800,00')
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '350,00',
+    )
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+  })
+
+  it('blocks a positive position without quote and identifies the asset', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSimulationSnapshot).mockResolvedValue({
+      ...firstSnapshot,
+      classes: [
+        {
+          ...firstSnapshot.classes[0]!,
+          complete: false,
+          currentAmount: null,
+          positions: [
+            {
+              ...firstSnapshot.classes[0]!.positions[0]!,
+              name: 'Ativo sem cotação',
+              marketValue: null,
+              missingQuote: true,
+              quotedAt: null,
+              source: null,
+            },
+          ],
+        },
+        firstSnapshot.classes[1]!,
+      ],
+    })
+    render(<ContributionSimulator />)
+
+    await choosePortfolio(user)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Lance uma cotação para Ativo sem cotação',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeDisabled()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the selected snapshot and removes private data when leaving the view', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<ContributionSimulator active />)
+    await choosePortfolio(user)
+    vi.mocked(readSimulationSnapshot).mockResolvedValue({
+      ...firstSnapshot,
+      capturedAt: '2026-12-02T12:00:00Z',
+      classes: [
+        { ...firstSnapshot.classes[0]!, currentAmount: '1.02' },
+        firstSnapshot.classes[1]!,
+      ],
+    })
+
+    await user.click(
+      screen.getByRole('button', { name: 'Atualizar fotografia' }),
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('1,02'),
+    )
+    rerender(<ContributionSimulator active={false} />)
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Fotografia de Carteira fictícia/),
+      ).not.toBeInTheDocument(),
+    )
+  })
+
+  it('replaces the entire snapshot when selecting another owned portfolio', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readPortfolios).mockResolvedValue([
+      {
+        id: 'portfolio-one',
+        name: 'Carteira fictícia',
+        currency: 'BRL',
+        version: 1,
+        createdAt: '2026-12-01T12:00:00Z',
+        updatedAt: '2026-12-01T12:00:00Z',
+        targets: [],
+      },
+      {
+        id: 'portfolio-two',
+        name: 'Outra carteira fictícia',
+        currency: 'BRL',
+        version: 1,
+        createdAt: '2026-12-01T12:00:00Z',
+        updatedAt: '2026-12-01T12:00:00Z',
+        targets: [],
+      },
+    ])
+    vi.mocked(readSimulationSnapshot).mockImplementation(async (id) =>
+      id === 'portfolio-one'
+        ? firstSnapshot
+        : {
+            ...firstSnapshot,
+            portfolioId: 'portfolio-two',
+            portfolioName: 'Outra carteira fictícia',
+            classes: [
+              {
+                ...firstSnapshot.classes[0]!,
+                name: 'Títulos',
+                currentAmount: '9.00',
+                positions: [],
+              },
+            ],
+          },
+    )
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    await user.selectOptions(
+      screen.getByLabelText('Carteira salva'),
+      'portfolio-two',
+    )
+
+    await screen.findByText(/Fotografia de Outra carteira fictícia/)
+    expect(screen.getByLabelText('Valor atual de Títulos')).toHaveValue('9,00')
+    expect(
+      screen.queryByLabelText('Valor atual de Ações'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('hides old positions immediately during a portfolio switch and after a failed load', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readPortfolios).mockResolvedValue([
+      {
+        id: 'portfolio-one',
+        name: 'Carteira fictícia',
+        currency: 'BRL',
+        version: 1,
+        createdAt: '2026-12-01T12:00:00Z',
+        updatedAt: '2026-12-01T12:00:00Z',
+        targets: [],
+      },
+      {
+        id: 'portfolio-two',
+        name: 'Outra carteira fictícia',
+        currency: 'BRL',
+        version: 1,
+        createdAt: '2026-12-01T12:00:00Z',
+        updatedAt: '2026-12-01T12:00:00Z',
+        targets: [],
+      },
+    ])
+    let rejectSecond!: (error: Error) => void
+    vi.mocked(readSimulationSnapshot).mockImplementation((id) =>
+      id === 'portfolio-one'
+        ? Promise.resolve(firstSnapshot)
+        : new Promise((_, reject) => {
+            rejectSecond = reject
+          }),
+    )
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    await user.selectOptions(
+      screen.getByLabelText('Carteira salva'),
+      'portfolio-two',
+    )
+    expect(
+      screen.queryByLabelText('Valor atual de Ações'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeDisabled()
+
+    rejectSecond(new Error('Falha de rede fictícia'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Falha de rede fictícia',
+    )
+    expect(
+      screen.queryByLabelText('Valor atual de Ações'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Carteira salva')).toHaveValue('portfolio-two')
+  })
+
+  it('clears every private value and restores the manual draft on 401 during refresh', async () => {
+    const user = userEvent.setup()
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+    vi.mocked(readSimulationSnapshot).mockRejectedValue(
+      new WalletApiError(401, 'Sua sessão expirou.'),
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: 'Atualizar fotografia' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sua sessão expirou.',
+    )
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('4800,00')
+    expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeEnabled()
+  })
+
+  it('clears private values if the session ends before submit', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSession)
+      .mockResolvedValueOnce({
+        authenticated: true,
+        walletAvailable: true,
+        loginMode: 'local',
+      })
+      .mockResolvedValueOnce({
+        authenticated: false,
+        walletAvailable: true,
+        loginMode: 'local',
+      })
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sua sessão mudou',
+    )
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('4800,00')
+    expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('preserves a valid snapshot after a calculation failure for retry', async () => {
+    const user = userEvent.setup()
+    vi.mocked(simulateContribution).mockRejectedValue(
+      new Error('API temporariamente indisponível'),
+    )
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'API temporariamente indisponível',
+    )
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('0,02')
+    expect(
+      screen.getByText(/Fotografia de Carteira fictícia/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeEnabled()
+  })
+
+  it('uses the existing class simulation request only after submit', async () => {
+    const user = userEvent.setup()
+    vi.mocked(simulateContribution).mockResolvedValue({
+      method: 'PROPORTIONAL_MONETARY_DEFICIT_V1',
+      currency: 'BRL',
+      currentTotal: '0.02',
+      contribution: '2000.00',
+      projectedTotal: '2000.02',
+      includeSales: false,
+      allocations: [],
+      disclaimer: 'Simulação fictícia.',
+    })
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    )
+
+    await waitFor(() => expect(simulateContribution).toHaveBeenCalledOnce())
+    expect(vi.mocked(simulateContribution).mock.calls[0]![0]).toMatchObject({
+      currency: 'BRL',
+      contribution: '2000.00',
+      allocations: [
+        {
+          classId: 'class-one',
+          currentAmount: '0.02',
+          targetPercentage: '60.0000',
+        },
+        {
+          classId: 'class-two',
+          currentAmount: '0.00',
+          targetPercentage: '40.0000',
+        },
+      ],
+    })
+  })
+
+  it('identifies an oversized class total without sending it to the calculation API', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSimulationSnapshot).mockResolvedValue({
+      ...firstSnapshot,
+      classes: [
+        { ...firstSnapshot.classes[0]!, currentAmount: '1000000000000000.00' },
+        firstSnapshot.classes[1]!,
+      ],
+    })
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'O valor de Ações excede o limite',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeDisabled()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+})

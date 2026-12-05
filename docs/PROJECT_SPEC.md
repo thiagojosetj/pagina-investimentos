@@ -71,7 +71,7 @@ O autor autorizou começar esta fatia em 1º de outubro de 2026. A aba Carteira 
 
 `local-wallet` oferece uma identidade fictícia em loopback para testar PostgreSQL, sessão, recarregamento e logout. `wallet` usa Google OIDC, sem fallback de identidade, e exige origem HTTPS/configuração externa. Sessões JDBC compartilham o PostgreSQL e usam cookie protegido, CSRF e expiração. O ambiente público `demo` mantém somente as consultas sintéticas e o simulador; a aba Carteira explica que persistência não está habilitada.
 
-A Carteira permite registrar compras, vendas e cotações manuais para ativos cadastrados pelo usuário. As posições são reconstruídas a partir das movimentações salvas. O simulador continua recebendo o cenário informado na tela.
+A Carteira permite registrar compras, vendas e cotações manuais para ativos cadastrados pelo usuário. As posições são reconstruídas a partir das movimentações salvas. O simulador aceita tanto o cenário informado na tela quanto uma fotografia privada da carteira selecionada.
 
 ### Cotação manual e valor estimado
 
@@ -81,7 +81,13 @@ A cotação é um registro imutável associado ao ativo da carteira. O backend m
 - A resposta contém `id`, `assetId`, `unitPrice`, `quotedAt`, `receivedAt`, `source` (`MANUAL`) e `currency` (`BRL`). Os instantes são normalizados para UTC. Uma criação retorna `201`. Uma repetição equivalente no mesmo ativo e com a mesma chave retorna `200` e a cotação original, inclusive com outro deslocamento para o mesmo instante ou zeros decimais adicionais. Reutilizar a chave da mesma carteira para outra cotação retorna `409`. Carteira ou ativo indisponível para o titular retorna `404`.
 - `GET /api/v1/portfolios/{portfolioId}/positions` inclui `latestQuote` e `marketValue` em cada posição. A seleção usa, em ordem decrescente, instante de referência, instante de recebimento e sequência interna do registro. `marketValue` é uma string com duas casas, sem o teto unitário da cotação. Ambos os campos são `null` quando inexiste cotação.
 - Se a resposta se perder, o formulário preserva a chave e os dados para reenvio enquanto a página estiver aberta. Ao recarregar, a Carteira recupera a última cotação aplicável. Uma cotação retroativa pode ficar fora dessa leitura.
-- Consolidação da carteira, desvios, rentabilidade e preenchimento do simulador continuam no roadmap.
+- Consolidação da carteira, desvios e rentabilidade continuam no roadmap.
+
+### Fotografia para simular aportes por classe
+
+`GET /api/v1/portfolios/{portfolioId}/simulation-snapshot` requer sessão de carteira e lê metas, posições e últimas cotações do titular em uma transação PostgreSQL `REPEATABLE READ`. Retorna carteira, versão, instante da fotografia, classes e posições com fonte e data da cotação. Cada posição avaliada usa o valor BRL já arredondado pelo backend; o valor da classe é a soma desses valores. Classe sem posição vale `0.00`. Posição com quantidade zero e sem cotação também vale zero. Se uma posição positiva não tiver cotação, a classe fica incompleta e não pode alimentar a simulação até o usuário lançar uma cotação.
+
+O usuário escolhe a carteira explicitamente, pode atualizar a fotografia e vê a possível defasagem das cotações manuais. O aporte usa o motor existente por classe, sem gravar resultado ou alterar carteira. O modo manual preserva o rascunho anterior. Ao sair do simulador, os dados privados da fotografia são removidos da tela. Classes históricas com nome acima de 60 caracteres e totais acima do limite monetário do POST atual precisam de correção na Carteira; a interface aponta a classe sem truncar nomes ou valores.
 
 ## 4. Fora do MVP
 
