@@ -366,14 +366,14 @@ export function SavedPortfolio({
         }
       } catch (failure) {
         if (controller.signal.aborted) return
+        clearPrivateState()
         if (failure instanceof WalletApiError && failure.status === 401) {
           setSession((current) =>
-            current ? { ...current, authenticated: false } : current,
+            current
+              ? { ...current, authenticated: false, displayName: undefined }
+              : null,
           )
-          setPortfolios([])
-          setSelected(null)
-          setDraft([])
-        }
+        } else if (failure instanceof SessionMismatchError) setSession(null)
         setError(
           failure instanceof WalletApiError
             ? failure
@@ -506,6 +506,7 @@ export function SavedPortfolio({
     error?.status === 409 && error.code !== 'allocation-class-in-use'
   const sessionVisible =
     canRecheckSession &&
+    walletLoaded &&
     !sessionCheckQueued &&
     !verifyingSession &&
     !sessionUncertain
@@ -545,6 +546,11 @@ export function SavedPortfolio({
       {error && (
         <div className="wallet-error" role="alert">
           <p>{error.message}</p>
+          {session?.authenticated && !walletLoaded && !sessionUncertain && (
+            <button type="button" disabled={pending} onClick={logout}>
+              Sair
+            </button>
+          )}
           {dirty && !sessionUncertain && (
             <p>As metas que você editou continuam no rascunho desta página.</p>
           )}

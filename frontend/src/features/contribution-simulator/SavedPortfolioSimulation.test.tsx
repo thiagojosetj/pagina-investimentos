@@ -748,6 +748,41 @@ describe('simulator with saved portfolio', () => {
     visibility.mockRestore()
   })
 
+  it('offers retry after a visibility refresh fails and keeps the contribution', async () => {
+    const user = userEvent.setup()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    visibility.mockReturnValue('visible')
+    render(<ContributionSimulator active />)
+    await choosePortfolio(user)
+    await user.clear(screen.getByLabelText('Quanto você quer aportar?'))
+    await user.type(screen.getByLabelText('Quanto você quer aportar?'), '1234')
+    vi.mocked(readPortfolios).mockRejectedValueOnce(
+      new Error('Falha temporária'),
+    )
+
+    fireEvent(document, new Event('visibilitychange'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Falha temporária',
+    )
+    expect(
+      screen.queryByText(/Crie uma carteira na aba Carteira/),
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '1234',
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Tentar consultar carteiras' }),
+    )
+    expect(
+      await screen.findByRole('option', { name: 'Carteira fictícia' }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '1234,00',
+    )
+    visibility.mockRestore()
+  })
+
   it('preserves a valid snapshot after a calculation failure for retry', async () => {
     const user = userEvent.setup()
     vi.mocked(simulateContribution).mockRejectedValue(

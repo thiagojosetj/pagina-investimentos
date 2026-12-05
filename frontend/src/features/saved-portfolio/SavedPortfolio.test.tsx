@@ -158,6 +158,44 @@ afterEach(() => {
 })
 
 describe('SavedPortfolio', () => {
+  it('hides an unconfirmed initial session and recovers after rechecking ownership', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-other-owner', name: 'Carteira B' }
+    const { fetchMock } = server([first], true)
+    const original = fetchMock.getMockImplementation()!
+    let listReads = 0
+    fetchMock.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/session')
+        return json({
+          authenticated: true,
+          displayName: 'Investidor homônimo',
+          loginMode: 'google',
+          walletAvailable: true,
+        })
+      if (path === '/api/v1/portfolios')
+        return json({ portfolios: ++listReads === 1 ? [first] : [second] })
+      return original(path, options)
+    })
+    render(<SavedPortfolio active />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sessão mudou durante a verificação/,
+    )
+    expect(screen.queryByText('Investidor homônimo')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Sair' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Carteira fictícia')).not.toBeInTheDocument()
+
+    await userEvent.setup().click(
+      screen.getByRole('button', {
+        name: 'Verificar sessão e tentar novamente',
+      }),
+    )
+    expect(await screen.findByText('Carteira B')).toBeVisible()
+    expect(screen.getByText('Investidor homônimo')).toBeVisible()
+  })
+
   it('opens the requested missing quote by asset ID after validating the selected portfolio', async () => {
     const user = userEvent.setup()
     const first = examplePortfolio()

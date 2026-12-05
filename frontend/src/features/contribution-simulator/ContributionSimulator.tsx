@@ -855,7 +855,16 @@ export function ContributionSimulator({
               <button onClick={leaveWalletMode} type="button">
                 Voltar ao modo manual
               </button>
-              {walletPortfolios.length === 0 && !walletLoading ? (
+              {walletError &&
+              walletPortfolios.length === 0 &&
+              !walletLoading ? (
+                <button onClick={() => void enterWalletMode()} type="button">
+                  Tentar consultar carteiras
+                </button>
+              ) : null}
+              {walletPortfolios.length === 0 &&
+              !walletLoading &&
+              !walletError ? (
                 <p role="status">
                   Crie uma carteira na aba Carteira para começar.
                 </p>
