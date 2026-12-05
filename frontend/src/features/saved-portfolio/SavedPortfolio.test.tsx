@@ -153,6 +153,23 @@ afterEach(() => {
 })
 
 describe('SavedPortfolio', () => {
+  it('opens the selected portfolio in the simulator only after targets are saved', async () => {
+    const user = userEvent.setup()
+    server([examplePortfolio()], true)
+    const onOpenSimulator = vi.fn()
+    render(<SavedPortfolio onOpenSimulator={onOpenSimulator} />)
+    const shortcut = await screen.findByRole('button', {
+      name: 'Simular aporte com esta carteira',
+    })
+    expect(shortcut).toBeEnabled()
+    await user.click(shortcut)
+    expect(onOpenSimulator).toHaveBeenCalledWith('synthetic-portfolio-1')
+
+    await changeTargets(user)
+    expect(shortcut).toBeDisabled()
+    expect(onOpenSimulator).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps logout available after an initial list failure', async () => {
     const user = userEvent.setup()
     const { fetchMock } = server([examplePortfolio()], true)

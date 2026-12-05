@@ -114,6 +114,143 @@ async function choosePortfolio(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('simulator with saved portfolio', () => {
+  it('opens the requested portfolio with a new snapshot and keeps the manual draft', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<ContributionSimulator active />)
+    await user.clear(screen.getByLabelText('Quanto você quer aportar?'))
+    await user.type(
+      screen.getByLabelText('Quanto você quer aportar?'),
+      '350,00',
+    )
+
+    rerender(
+      <ContributionSimulator
+        active
+        portfolioRequest={{ version: 1, portfolioId: 'portfolio-one' }}
+      />,
+    )
+
+    expect(
+      await screen.findByText(/Fotografia de Carteira fictícia/),
+    ).toBeVisible()
+    expect(screen.getByLabelText('Carteira salva')).toHaveValue('portfolio-one')
+    expect(readSession).toHaveBeenCalled()
+    expect(readPortfolios).toHaveBeenCalled()
+    expect(readSimulationSnapshot).toHaveBeenCalledWith(
+      'portfolio-one',
+      expect.any(AbortSignal),
+    )
+    expect(simulateContribution).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+    )
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '350,00',
+    )
+  })
+
+  it('does not fetch a requested portfolio absent from the authorized list', async () => {
+    render(
+      <ContributionSimulator
+        portfolioRequest={{ version: 1, portfolioId: 'other-user' }}
+      />,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Carteira não disponível',
+    )
+    expect(readSimulationSnapshot).not.toHaveBeenCalled()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('replaces the first portfolio when the shortcut requests another one', async () => {
+    vi.mocked(readPortfolios).mockResolvedValue([
+      {
+        id: 'portfolio-one',
+        name: 'Primeira',
+        currency: 'BRL',
+        version: 1,
+        createdAt: '',
+        updatedAt: '',
+        targets: [],
+      },
+      {
+        id: 'portfolio-two',
+        name: 'Segunda',
+        currency: 'BRL',
+        version: 1,
+        createdAt: '',
+        updatedAt: '',
+        targets: [],
+      },
+    ])
+    vi.mocked(readSimulationSnapshot).mockImplementation(async (portfolioId) =>
+      portfolioId === 'portfolio-two'
+        ? {
+            ...firstSnapshot,
+            portfolioId,
+            portfolioName: 'Segunda',
+            totalAmount: '9.00',
+            classes: [
+              { ...firstSnapshot.classes[0]!, currentAmount: '9.00' },
+              firstSnapshot.classes[1]!,
+            ],
+          }
+        : firstSnapshot,
+    )
+    const { rerender } = render(
+      <ContributionSimulator
+        portfolioRequest={{ version: 1, portfolioId: 'portfolio-one' }}
+      />,
+    )
+    expect(
+      await screen.findByText(/Fotografia de Carteira fictícia/),
+    ).toBeVisible()
+
+    rerender(
+      <ContributionSimulator
+        portfolioRequest={{ version: 2, portfolioId: 'portfolio-two' }}
+      />,
+    )
+    expect(await screen.findByText(/Fotografia de Segunda/)).toBeVisible()
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Carteira salva')).toHaveValue('portfolio-two')
+    expect(screen.getByLabelText('Valor atual de Ações')).toHaveValue('9,00')
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('clears a prior snapshot when the new shortcut loses the session', async () => {
+    const { rerender } = render(
+      <ContributionSimulator
+        portfolioRequest={{ version: 1, portfolioId: 'portfolio-one' }}
+      />,
+    )
+    expect(
+      await screen.findByText(/Fotografia de Carteira fictícia/),
+    ).toBeVisible()
+    vi.mocked(readSession).mockResolvedValue({
+      authenticated: false,
+      walletAvailable: true,
+      loginMode: 'local',
+    })
+
+    rerender(
+      <ContributionSimulator
+        portfolioRequest={{ version: 2, portfolioId: 'portfolio-one' }}
+      />,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Entre na aba Carteira',
+    )
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
   it('shows an empty wallet without sending a simulation', async () => {
     const user = userEvent.setup()
     vi.mocked(readPortfolios).mockResolvedValue([])

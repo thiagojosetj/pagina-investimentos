@@ -74,7 +74,13 @@ async function readWalletSnapshot(
   return { session: confirmed, portfolios }
 }
 
-export function SavedPortfolio({ active = true }: { active?: boolean }) {
+export function SavedPortfolio({
+  active = true,
+  onOpenSimulator,
+}: {
+  active?: boolean
+  onOpenSimulator?: (portfolioId: string) => void
+}) {
   const [session, setSession] = useState<WalletSession | null>(null)
   const [portfolios, setPortfolios] = useState<Portfolio[]>([])
   const [walletLoaded, setWalletLoaded] = useState(false)
@@ -892,6 +898,18 @@ export function SavedPortfolio({ active = true }: { active?: boolean }) {
               </form>
             )}
           </div>
+          {savedSelection && (
+            <button
+              className="wallet-primary"
+              type="button"
+              disabled={
+                pending || dirty || sessionCheckQueued || verifyingSession
+              }
+              onClick={() => onOpenSimulator?.(savedSelection.id)}
+            >
+              Simular aporte com esta carteira
+            </button>
+          )}
           {savedSelection && (
             <PortfolioHoldings
               key={savedSelection.id}
