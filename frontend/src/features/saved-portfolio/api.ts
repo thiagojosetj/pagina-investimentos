@@ -1,6 +1,7 @@
 import type {
   CreateAssetRequest,
   PortfolioAsset,
+  PortfolioMovementPage,
   PortfolioPosition,
   PortfolioSimulationSnapshot,
   PurchaseRequest,
@@ -331,6 +332,42 @@ export async function readPositions(
   )
     return invalidResponse()
   return value.positions
+}
+
+export async function readMovements(
+  portfolioId: string,
+  assetId: string,
+  page: number,
+  signal: AbortSignal,
+): Promise<PortfolioMovementPage> {
+  const value = await request(
+    `/api/v1/portfolios/${encodeURIComponent(portfolioId)}/assets/${encodeURIComponent(assetId)}/movements?page=${page}`,
+    { signal },
+  )
+  if (
+    !isObject(value) ||
+    value.page !== page ||
+    value.size !== 20 ||
+    typeof value.hasMore !== 'boolean' ||
+    !Array.isArray(value.movements) ||
+    value.movements.length > 20 ||
+    !value.movements.every(
+      (movement: unknown) =>
+        isObject(movement) &&
+        typeof movement.id === 'string' &&
+        movement.assetId === assetId &&
+        (movement.type === 'PURCHASE' || movement.type === 'SALE') &&
+        typeof movement.tradeDate === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(movement.tradeDate) &&
+        isDecimal(movement.quantity, 10) &&
+        isDecimal(movement.unitPrice, 8) &&
+        isDecimal(movement.fee, 2) &&
+        isDecimal(movement.grossAmount, 2) &&
+        isUtcTimestamp(movement.createdAt),
+    )
+  )
+    return invalidResponse()
+  return value as unknown as PortfolioMovementPage
 }
 
 export async function recordQuote(

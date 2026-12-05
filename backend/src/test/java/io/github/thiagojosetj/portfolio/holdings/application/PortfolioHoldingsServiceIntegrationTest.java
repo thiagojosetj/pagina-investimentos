@@ -83,6 +83,33 @@ class PortfolioHoldingsServiceIntegrationTest {
   }
 
   @Test
+  void movementHistoryPaginatesPersistedFactsAndHidesForeignAssets() {
+    var f = fixture();
+    var other = fixture();
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "first", "2026-11-27", "3", "10", "1");
+    service.recordSale(f.owner(), f.portfolio(), f.asset(), "sale", TODAY, "1", "15", "0");
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "backdated", "2026-11-28", "2", "20", "2");
+
+    var first = service.findMovements(f.owner(), f.portfolio(), f.asset(), 0, 2);
+    var second = service.findMovements(f.owner(), f.portfolio(), f.asset(), 1, 2);
+    assertThat(first.movements())
+        .extracting(Movement::type)
+        .containsExactly("PURCHASE", "PURCHASE");
+    assertThat(first.movements())
+        .extracting(Movement::amount)
+        .containsExactly(new BigDecimal("31.00"), new BigDecimal("42.00"));
+    assertThat(first.hasMore()).isTrue();
+    assertThat(second.movements()).extracting(Movement::type).containsExactly("SALE");
+    assertThat(second.hasMore()).isFalse();
+    assertThatThrownBy(() -> service.findMovements(other.owner(), f.portfolio(), f.asset(), 0, 20))
+        .isInstanceOf(PortfolioNotFoundException.class);
+    assertThatThrownBy(() -> service.findMovements(f.owner(), f.portfolio(), other.asset(), 0, 20))
+        .isInstanceOf(PortfolioNotFoundException.class);
+  }
+
+  @Test
   void batchReadsOrderedHistoriesWithoutMixingAssetsOrOwners() {
     var f = fixture();
     var other = fixture();

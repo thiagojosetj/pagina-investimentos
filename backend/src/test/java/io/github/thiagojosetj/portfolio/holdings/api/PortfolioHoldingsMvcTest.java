@@ -88,6 +88,35 @@ class PortfolioHoldingsMvcTest {
   }
 
   @Test
+  void movementHistoryIsPrivateLimitedAndRejectsInvalidPaging() throws Exception {
+    var path = ROOT + "/assets/" + ASSET + "/movements";
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    when(repository.ownedAssetExists(OWNER, PORTFOLIO, ASSET)).thenReturn(true);
+    when(repository.movementPage(OWNER, PORTFOLIO, ASSET, 0, 20))
+        .thenReturn(
+            List.of(
+                new PortfolioHoldingsRepository.Movement(
+                    PURCHASE,
+                    ASSET,
+                    "PURCHASE",
+                    LocalDate.of(2026, 11, 29),
+                    new BigDecimal("2"),
+                    new BigDecimal("10"),
+                    new BigDecimal("1"),
+                    new BigDecimal("21.00"),
+                    NOW)));
+    mvc.perform(get(path).with(authentication(auth())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.movements[0].type").value("PURCHASE"))
+        .andExpect(jsonPath("$.movements[0].grossAmount").value("21.00"))
+        .andExpect(jsonPath("$.hasMore").value(false));
+    mvc.perform(get(path + "?size=101").with(authentication(auth())))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get(path + "?page=-1").with(authentication(auth())))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void saleRequiresCsrfAndReturnsSimplifiedResult() throws Exception {
     var sale =
         new PortfolioHoldingsRepository.Movement(

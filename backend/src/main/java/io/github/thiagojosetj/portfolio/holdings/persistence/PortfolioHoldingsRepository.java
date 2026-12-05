@@ -126,6 +126,41 @@ public class PortfolioHoldingsRepository {
         .list();
   }
 
+  public boolean ownedAssetExists(UUID owner, UUID portfolio, UUID asset) {
+    return jdbc.sql(
+            """
+        SELECT a.id FROM portfolio_asset a
+        JOIN portfolio p ON p.id = a.portfolio_id
+        WHERE p.owner_user_id = :owner AND p.id = :portfolio AND a.id = :asset
+        """)
+        .param("owner", owner)
+        .param("portfolio", portfolio)
+        .param("asset", asset)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
+  public List<Movement> movementPage(UUID owner, UUID portfolio, UUID asset, int page, int size) {
+    return jdbc.sql(
+            """
+        SELECT m.id, m.asset_id, m.movement_type, m.trade_date, m.quantity, m.unit_price,
+               m.fee, m.gross_cost, m.created_at
+        FROM portfolio_movement m
+        JOIN portfolio p ON p.id = m.portfolio_id
+        WHERE p.owner_user_id = :owner AND p.id = :portfolio AND m.asset_id = :asset
+        ORDER BY m.trade_date, m.created_at, m.movement_order
+        LIMIT :limit OFFSET :offset
+        """)
+        .param("owner", owner)
+        .param("portfolio", portfolio)
+        .param("asset", asset)
+        .param("limit", size + 1)
+        .param("offset", page * size)
+        .query((row, index) -> movement(row))
+        .list();
+  }
+
   public List<Movement> movementsForOwnedPortfolio(UUID owner, UUID portfolio) {
     return jdbc.sql(
             """

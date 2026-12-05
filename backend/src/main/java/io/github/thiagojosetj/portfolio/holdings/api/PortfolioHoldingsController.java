@@ -6,6 +6,7 @@ import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.Posit
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioHoldingsService;
+import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
 import io.github.thiagojosetj.portfolio.identity.security.SessionPrincipal;
 import java.util.List;
 import java.util.UUID;
@@ -19,8 +20,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -124,6 +127,50 @@ public class PortfolioHoldingsController {
         service.findPositions(user.userId(), portfolioId).stream()
             .map(PositionResponse::from)
             .toList());
+  }
+
+  @GetMapping("/assets/{assetId}/movements")
+  public MovementPageResponse findMovements(
+      @AuthenticationPrincipal SessionPrincipal user,
+      @PathVariable UUID portfolioId,
+      @PathVariable UUID assetId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    if (page < 0 || page > 100000 || size < 1 || size > 100)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paginação inválida.");
+    var result = service.findMovements(user.userId(), portfolioId, assetId, page, size);
+    return new MovementPageResponse(
+        result.movements().stream().map(MovementResponse::from).toList(),
+        result.page(),
+        result.size(),
+        result.hasMore());
+  }
+
+  public record MovementPageResponse(
+      List<MovementResponse> movements, int page, int size, boolean hasMore) {}
+
+  public record MovementResponse(
+      UUID id,
+      UUID assetId,
+      String type,
+      String tradeDate,
+      String quantity,
+      String unitPrice,
+      String fee,
+      String grossAmount,
+      String createdAt) {
+    static MovementResponse from(PortfolioHoldingsRepository.Movement movement) {
+      return new MovementResponse(
+          movement.id(),
+          movement.assetId(),
+          movement.type(),
+          movement.date().toString(),
+          movement.quantity().toPlainString(),
+          movement.price().toPlainString(),
+          movement.fee().toPlainString(),
+          movement.amount().toPlainString(),
+          movement.createdAt().toString());
+    }
   }
 
   @PostMapping("/assets/{assetId}/sales")
