@@ -41,5 +41,6 @@ Um `git pull` em outro dispositivo atualiza o código daquele dispositivo; não 
 - A versão online não oferece cadastro, rentabilidade, dividendos, cotações ou integração financeira. O PostgreSQL existente é apenas local e de testes neste lançamento.
 - O limite de corpo JSON reduz consumo por requisição, mas não há rate limiting completo; monitorar abuso é parte da operação.
 - Contas e dados reais exigirão autenticação, autorização, banco durável, política de privacidade, backups/restauração, limites operacionais e nova aprovação de arquitetura/custo.
+- Os perfis de carteira mantêm `server.forward-headers-strategy=none` porque rodam localmente sem proxy. Uma publicação privada atrás de proxy TLS exige configurar `framework`, restringir o acesso direto à aplicação e verificar a origem e o `redirect_uri` do Google OIDC antes de liberar login.
 
 Fontes consultadas em 19 de setembro de 2026: [Render Free](https://render.com/docs/free), [Blueprint](https://render.com/docs/blueprint-spec), [Docker](https://render.com/docs/docker) e [deploy após CI](https://render.com/docs/deploys).

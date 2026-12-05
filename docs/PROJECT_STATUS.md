@@ -1,5 +1,7 @@
 # Status do projeto
 
+**Última verificação integral local (05/12/2026):** 258 testes backend com Docker/PostgreSQL 18.6 e 196 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+
 ## INC-015 — Cotação manual e valor estimado por posição
 
 A Carteira registra cotações imutáveis em BRL. A API seleciona a referência mais recente e usa o instante de recebimento e a sequência do registro para desempatar. A posição mostra a estimativa calculada pelo backend, a fonte manual e a data de referência em UTC. As regras estão na [especificação](PROJECT_SPEC.md#cotação-manual-e-valor-estimado).
