@@ -897,19 +897,19 @@ export function SavedPortfolio({
                 </p>
               </form>
             )}
+            {savedSelection && (
+              <button
+                className="wallet-primary"
+                type="button"
+                disabled={
+                  pending || dirty || sessionCheckQueued || verifyingSession
+                }
+                onClick={() => onOpenSimulator?.(savedSelection.id)}
+              >
+                Simular aporte com esta carteira
+              </button>
+            )}
           </div>
-          {savedSelection && (
-            <button
-              className="wallet-primary"
-              type="button"
-              disabled={
-                pending || dirty || sessionCheckQueued || verifyingSession
-              }
-              onClick={() => onOpenSimulator?.(savedSelection.id)}
-            >
-              Simular aporte com esta carteira
-            </button>
-          )}
           {savedSelection && (
             <PortfolioHoldings
               key={savedSelection.id}

@@ -551,6 +551,7 @@ export function ContributionSimulator({
       setSnapshot(null)
       setAllocations([])
       setSelectedPortfolioId('')
+      setWalletPortfolios([])
     }
     const controller = new AbortController()
     walletRequest.current = controller

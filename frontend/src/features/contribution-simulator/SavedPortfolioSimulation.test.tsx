@@ -248,6 +248,39 @@ describe('simulator with saved portfolio', () => {
     expect(
       screen.queryByText(/Fotografia de Carteira fictícia/),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: 'Carteira fictícia' }),
+    ).not.toBeInTheDocument()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('hides the prior portfolio when its access disappears', async () => {
+    const { rerender } = render(
+      <ContributionSimulator
+        portfolioRequest={{ version: 1, portfolioId: 'portfolio-one' }}
+      />,
+    )
+    expect(
+      await screen.findByText(/Fotografia de Carteira fictícia/),
+    ).toBeVisible()
+    vi.mocked(readPortfolios).mockResolvedValue([])
+    const snapshotReads = vi.mocked(readSimulationSnapshot).mock.calls.length
+
+    rerender(
+      <ContributionSimulator
+        portfolioRequest={{ version: 2, portfolioId: 'portfolio-one' }}
+      />,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Carteira não disponível',
+    )
+    expect(
+      screen.queryByRole('option', { name: 'Carteira fictícia' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expect(readSimulationSnapshot).toHaveBeenCalledTimes(snapshotReads)
     expect(simulateContribution).not.toHaveBeenCalled()
   })
 
