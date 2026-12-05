@@ -333,6 +333,7 @@ describe('simulator with saved portfolio', () => {
 
   it('blocks a positive position without quote and identifies the asset', async () => {
     const user = userEvent.setup()
+    const onQuoteMissing = vi.fn()
     vi.mocked(readSimulationSnapshot).mockResolvedValue({
       ...firstSnapshot,
       totalAmount: null,
@@ -358,7 +359,9 @@ describe('simulator with saved portfolio', () => {
         firstSnapshot.classes[1]!,
       ],
     })
-    render(<ContributionSimulator />)
+    const mounted = render(
+      <ContributionSimulator onQuoteMissing={onQuoteMissing} />,
+    )
 
     await choosePortfolio(user)
 
@@ -369,6 +372,45 @@ describe('simulator with saved portfolio', () => {
       screen.getByRole('button', { name: 'Simular distribuição' }),
     ).toBeDisabled()
     expect(simulateContribution).not.toHaveBeenCalled()
+    await user.clear(screen.getByLabelText('Quanto você quer aportar?'))
+    await user.type(
+      screen.getByLabelText('Quanto você quer aportar?'),
+      '345,00',
+    )
+    await user.click(
+      screen.getByRole('button', {
+        name: /Lançar cotação de Ativo sem cotação/i,
+      }),
+    )
+    expect(onQuoteMissing).toHaveBeenCalledWith('portfolio-one', 'asset-one')
+    expect(simulateContribution).not.toHaveBeenCalled()
+    mounted.rerender(
+      <ContributionSimulator active={false} onQuoteMissing={onQuoteMissing} />,
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Fotografia de Carteira fictícia/),
+      ).not.toBeInTheDocument(),
+    )
+    vi.mocked(readSimulationSnapshot).mockResolvedValue(firstSnapshot)
+    mounted.rerender(
+      <ContributionSimulator
+        active
+        portfolioRequest={{ version: 2, portfolioId: 'portfolio-one' }}
+        onQuoteMissing={onQuoteMissing}
+      />,
+    )
+    await screen.findByText(/Fotografia de Carteira fictícia/)
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '345,00',
+    )
+    expect(readSimulationSnapshot).toHaveBeenCalledTimes(2)
+    await user.click(
+      screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+    )
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '2000,00',
+    )
   })
 
   it('refreshes the selected snapshot and removes private data when leaving the view', async () => {

@@ -77,9 +77,15 @@ async function readWalletSnapshot(
 export function SavedPortfolio({
   active = true,
   onOpenSimulator,
+  quoteRequest,
 }: {
   active?: boolean
   onOpenSimulator?: (portfolioId: string) => void
+  quoteRequest?: {
+    version: number
+    portfolioId: string
+    assetId: string
+  } | null
 }) {
   const [session, setSession] = useState<WalletSession | null>(null)
   const [portfolios, setPortfolios] = useState<Portfolio[]>([])
@@ -100,6 +106,7 @@ export function SavedPortfolio({
   const [sessionUncertain, setSessionUncertain] = useState(false)
   const [sessionCheckQueued, setSessionCheckQueued] = useState(false)
   const previousActive = useRef(active)
+  const handledQuoteRequest = useRef<number | null>(null)
   const requestRef = useRef<AbortController | null>(null)
   const operationSettled = useRef<Promise<void> | null>(null)
   const portfolioCheck = useRef<PortfolioAccessCheck | null>(null)
@@ -422,6 +429,40 @@ export function SavedPortfolio({
     previousActive.current = active
     if (returning && canRecheckSession) setSessionCheckQueued(true)
   }, [active, canRecheckSession])
+
+  const openRequestedQuote = useEffectEvent((portfolioId: string) => {
+    setSessionCheckQueued(false)
+    clearPrivateState()
+    setSession(null)
+    setVerifyingSession(true)
+    void operation(async (signal) => {
+      try {
+        const { session: current, portfolios: values } =
+          await readWalletSnapshot(signal, true)
+        if (signal.aborted) return
+        setSession(current)
+        if (!current.authenticated || !current.walletAvailable) return
+        setPortfolios(values)
+        setWalletLoaded(true)
+        const requested = values.find(({ id }) => id === portfolioId)
+        selectPortfolio(requested ?? null)
+        if (!requested)
+          throw new WalletApiError(
+            404,
+            'Carteira não disponível para esta sessão.',
+          )
+      } finally {
+        if (!signal.aborted) setVerifyingSession(false)
+      }
+    })
+  })
+
+  useEffect(() => {
+    if (!active || !quoteRequest) return
+    if (handledQuoteRequest.current === quoteRequest.version) return
+    handledQuoteRequest.current = quoteRequest.version
+    openRequestedQuote(quoteRequest.portfolioId)
+  }, [active, quoteRequest])
 
   useEffect(() => {
     if (!active || !canRecheckSession) return
@@ -923,6 +964,7 @@ export function SavedPortfolio({
               onSessionExpired={expireSession}
               onPortfolioUnavailable={removeUnavailablePortfolio}
               verifyPortfolioAccess={verifyPortfolioAccess}
+              quoteRequest={quoteRequest}
               updateDraft={(update) =>
                 setHoldingsDrafts((current) =>
                   new Map(current).set(

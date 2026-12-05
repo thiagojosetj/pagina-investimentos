@@ -37,6 +37,11 @@ interface Props {
     portfolioId: string,
     error: WalletApiError,
   ) => Promise<boolean>
+  quoteRequest?: {
+    version: number
+    portfolioId: string
+    assetId: string
+  } | null
 }
 
 interface Positions {
@@ -107,6 +112,7 @@ export function PortfolioHoldings({
   onSessionExpired,
   onPortfolioUnavailable,
   verifyPortfolioAccess,
+  quoteRequest,
 }: Props) {
   const [loaded, setLoaded] = useState<Positions | null>(null)
   const [historyRevision, setHistoryRevision] = useState(0)
@@ -124,6 +130,7 @@ export function PortfolioHoldings({
   const focusQuotePrice = useRef(false)
   const mutation = useRef<AbortController | null>(null)
   const latestClassSnapshotVersion = useRef(portfolioVersion)
+  const handledQuoteRequest = useRef<number | null>(null)
 
   useLayoutEffect(() => {
     latestClassSnapshotVersion.current = portfolioVersion
@@ -426,6 +433,33 @@ export function PortfolioHoldings({
     setQuoteFormOpen(true)
     quotePriceInput.current?.focus()
   }
+
+  const openRequestedQuote = useEffectEvent((assetId: string) => {
+    const asset = positions.find((position) => position.assetId === assetId)
+    if (asset && asset.latestQuote === null && /[1-9]/.test(asset.quantity)) {
+      openQuoteFor(assetId)
+    } else {
+      setQuoteFeedback({
+        error:
+          'A posição solicitada não precisa mais de cotação ou não está disponível.',
+      })
+    }
+  })
+
+  useEffect(() => {
+    if (
+      !quoteRequest ||
+      quoteRequest.portfolioId !== portfolioId ||
+      handledQuoteRequest.current === quoteRequest.version ||
+      !current ||
+      current.loading ||
+      current.error ||
+      pending
+    )
+      return
+    handledQuoteRequest.current = quoteRequest.version
+    openRequestedQuote(quoteRequest.assetId)
+  }, [quoteRequest, portfolioId, current, pending])
 
   const { asset, purchase, quote } = draft
   const movementType = purchase.movementType
@@ -784,6 +818,7 @@ export function PortfolioHoldings({
             ? 'Ocultar formulário de cotação'
             : 'Adicionar cotação manual'}
         </button>
+        {!quoteFormOpen && <HoldingFeedback feedback={quoteFeedback} />}
         {quoteFormOpen && (
           <form
             id="wallet-quote-form"

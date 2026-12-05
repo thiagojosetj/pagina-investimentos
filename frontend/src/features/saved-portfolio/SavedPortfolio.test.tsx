@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SavedPortfolio } from './SavedPortfolio'
 import type {
+  PortfolioPosition,
   SavedPortfolio as Portfolio,
   SaveTargetsRequest,
 } from './contracts'
@@ -58,7 +59,11 @@ function json(value: unknown, status = 200) {
   })
 }
 
-function server(initial: Portfolio[] = [], authenticated = false) {
+function server(
+  initial: Portfolio[] = [],
+  authenticated = false,
+  positions: PortfolioPosition[] = [],
+) {
   const state = { portfolios: initial, authenticated, saveStatus: 200 }
   const fetchMock = vi.fn(async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/session')
@@ -115,7 +120,7 @@ function server(initial: Portfolio[] = [], authenticated = false) {
         })),
       })
     }
-    if (path.endsWith('/positions')) return json({ positions: [] })
+    if (path.endsWith('/positions')) return json({ positions })
     if (path.endsWith('/targets')) {
       if (state.saveStatus !== 200) return json({}, state.saveStatus)
       const body = JSON.parse(options.body as string) as SaveTargetsRequest
@@ -153,6 +158,132 @@ afterEach(() => {
 })
 
 describe('SavedPortfolio', () => {
+  it('opens the requested missing quote by asset ID after validating the selected portfolio', async () => {
+    const first = examplePortfolio()
+    const second = {
+      ...examplePortfolio(),
+      id: 'synthetic-portfolio-2',
+      name: 'Outra carteira',
+    }
+    const homonyms: PortfolioPosition[] = ['asset-one', 'asset-two'].map(
+      (assetId) => ({
+        assetId,
+        name: 'Ativo igual',
+        code: null,
+        allocationClassId: 'stocks',
+        allocationClassName: 'Ações',
+        quantity: '1.0000000000',
+        totalCost: '10.00',
+        averagePrice: '10.00000000',
+        latestQuote: null,
+        marketValue: null,
+        unrealizedResult: null,
+      }),
+    )
+    const { fetchMock } = server([first, second], true, homonyms)
+    const mounted = render(<SavedPortfolio active={false} />)
+    await screen.findByText('Carteira fictícia')
+    mounted.rerender(
+      <SavedPortfolio
+        active
+        quoteRequest={{
+          version: 1,
+          portfolioId: second.id,
+          assetId: 'asset-two',
+        }}
+      />,
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /Outra carteira/ }),
+      ).toHaveAttribute('aria-pressed', 'true'),
+    )
+    expect(await screen.findByLabelText('Ativo da cotação')).toHaveValue(
+      'asset-two',
+    )
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(
+      fetchMock.mock.calls.filter(([path]) => path === '/api/v1/session'),
+    ).toHaveLength(3)
+    expect(
+      fetchMock.mock.calls.some(
+        ([path, options]) =>
+          path.includes('/quotes') && options?.method === 'POST',
+      ),
+    ).toBe(false)
+  })
+
+  it('hides previous portfolio data if the quote request loses its session', async () => {
+    const { state } = server([examplePortfolio()], true)
+    const mounted = render(<SavedPortfolio active={false} />)
+    await screen.findByText('Carteira fictícia')
+    state.authenticated = false
+    mounted.rerender(
+      <SavedPortfolio
+        active
+        quoteRequest={{
+          version: 1,
+          portfolioId: 'synthetic-portfolio-1',
+          assetId: 'asset-one',
+        }}
+      />,
+    )
+    expect(
+      await screen.findByRole('button', {
+        name: 'Entrar com usuário fictício',
+      }),
+    ).toBeVisible()
+    expect(screen.queryByText('Carteira fictícia')).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not open a quote for a portfolio or asset absent from the fresh owner list and positions', async () => {
+    const first = examplePortfolio()
+    const { fetchMock } = server([first], true)
+    const requested = render(<SavedPortfolio active={false} />)
+    await screen.findByText('Carteira fictícia')
+    requested.rerender(
+      <SavedPortfolio
+        active
+        quoteRequest={{
+          version: 1,
+          portfolioId: 'removed-wallet',
+          assetId: 'asset-one',
+        }}
+      />,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Carteira não disponível',
+    )
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    requested.rerender(
+      <SavedPortfolio
+        active
+        quoteRequest={{
+          version: 2,
+          portfolioId: first.id,
+          assetId: 'removed-asset',
+        }}
+      />,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'posição solicitada não precisa mais de cotação ou não está disponível',
+    )
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(
+        ([path, options]) =>
+          path.includes('/quotes') && options?.method === 'POST',
+      ),
+    ).toBe(false)
+  })
+
   it('opens the selected portfolio in the simulator only after targets are saved', async () => {
     const user = userEvent.setup()
     server([examplePortfolio()], true)
