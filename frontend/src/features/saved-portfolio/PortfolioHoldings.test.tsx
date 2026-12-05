@@ -96,12 +96,14 @@ const position = {
   averagePrice: '16.60000000',
   latestQuote: null,
   marketValue: null,
+  unrealizedResult: null,
 }
 const emptyPosition = {
   ...position,
   quantity: '0',
   totalCost: '0.00',
   averagePrice: null,
+  unrealizedResult: '0.00',
 }
 const quotedAt = '2026-11-10T15:00:00-03:00'
 const quote = {
@@ -172,7 +174,14 @@ function server(initial: PortfolioPosition[] = [position]) {
     return Response.json(purchase, { status: 201 })
   })
   const quoteRequest = vi.fn(async (_options: RequestInit) => {
-    positions = [{ ...position, latestQuote: quote, marketValue: '50.62' }]
+    positions = [
+      {
+        ...position,
+        latestQuote: quote,
+        marketValue: '50.62',
+        unrealizedResult: '-32.38',
+      },
+    ]
     return Response.json(quote, { status: 201 })
   })
   const quoteHistoryRequest = vi.fn(async (_options: RequestInit) =>
@@ -576,7 +585,9 @@ describe('PortfolioHoldings', () => {
   it('shows the saved estimate after refreshing and remounting', async () => {
     const api = server()
     const mounted = render(<SavedPortfolio />)
-    expect(await screen.findByText('Indisponível sem cotação')).toBeVisible()
+    expect(
+      (await screen.findAllByText('Indisponível sem cotação')).length,
+    ).toBe(2)
     fireEvent.click(button('Adicionar cotação manual'))
     change('Ativo da cotação', assetId)
     change('Preço da cotação (R$)', '10,12345678')
@@ -1037,7 +1048,46 @@ describe('PortfolioHoldings', () => {
       ),
     ).toBe(true)
     expect(within(holdings).getByText('Sem posição')).toBeVisible()
+    expect(
+      within(holdings)
+        .getByText('Resultado não realizado estimado')
+        .closest('div'),
+    ).toHaveTextContent('R$ 0,00')
   })
+
+  it.each([
+    [
+      'lucro',
+      {
+        ...position,
+        latestQuote: quote,
+        marketValue: '84.50',
+        unrealizedResult: '1.50',
+      },
+      'R$ 1,50',
+    ],
+    [
+      'prejuízo após venda parcial',
+      {
+        ...position,
+        quantity: '1.0000000000',
+        totalCost: '10.50',
+        latestQuote: quote,
+        marketValue: '9.00',
+        unrealizedResult: '-1.50',
+      },
+      'R$ -1,50',
+    ],
+    ['sem cotação', position, 'Indisponível sem cotação'],
+  ])(
+    'shows estimated unrealized result for %s from the API',
+    async (_case, item, expected) => {
+      server([item])
+      render(<SavedPortfolio />)
+      const term = await screen.findByText('Resultado não realizado estimado')
+      expect(term.closest('div')).toHaveTextContent(expected)
+    },
+  )
 
   it('shows pending controls, confirms the purchase and renders server totals for the approved example', async () => {
     const { purchaseRequest, setPositions } = server([

@@ -122,6 +122,7 @@ export interface PortfolioPosition extends HoldingAsset {
   averagePrice: string | null
   latestQuote: RecordedQuote | null
   marketValue: string | null
+  unrealizedResult: string | null
 }
 
 export interface PortfolioMovement {

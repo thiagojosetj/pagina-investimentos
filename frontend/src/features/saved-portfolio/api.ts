@@ -270,6 +270,9 @@ function isPosition(value: unknown): value is PortfolioPosition {
     isDecimal(value.quantity, 10) &&
     isDecimal(value.totalCost, 2) &&
     (value.averagePrice === null || isDecimal(value.averagePrice, 8)) &&
+    (value.unrealizedResult === null ||
+      (typeof value.unrealizedResult === 'string' &&
+        /^-?\d+\.\d{2}$/.test(value.unrealizedResult))) &&
     (value.latestQuote === null
       ? value.marketValue === null
       : isQuote(value.latestQuote, value.assetId) &&

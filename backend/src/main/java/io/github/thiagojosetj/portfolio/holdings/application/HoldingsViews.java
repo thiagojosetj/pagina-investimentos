@@ -27,5 +27,11 @@ public final class HoldingsViews {
     public BigDecimal marketValue() {
       return latestQuote == null ? null : latestQuote.facts().marketValue(amounts.quantity());
     }
+
+    public BigDecimal unrealizedResult() {
+      if (amounts.quantity().signum() == 0) return new BigDecimal("0.00");
+      var value = marketValue();
+      return value == null ? null : value.subtract(amounts.totalCost());
+    }
   }
 }

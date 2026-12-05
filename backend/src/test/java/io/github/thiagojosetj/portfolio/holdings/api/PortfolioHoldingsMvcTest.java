@@ -342,12 +342,59 @@ class PortfolioHoldingsMvcTest {
         .andExpect(jsonPath("$.positions[0].averagePrice").value("16.60000000"))
         .andExpect(jsonPath("$.positions[0].latestQuote").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(jsonPath("$.positions[0].marketValue").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(
+            jsonPath("$.positions[0].unrealizedResult").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(jsonPath("$.positions[1].quantity").value("0"))
         .andExpect(jsonPath("$.positions[1].totalCost").value("0.00"))
         .andExpect(jsonPath("$.positions[1].averagePrice").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(jsonPath("$.positions[1].unrealizedResult").value("0.00"))
         .andExpect(header().string("Cache-Control", "private, no-store"));
     verify(repository).movementsForOwnedPortfolio(OWNER, PORTFOLIO);
     verify(repository, never()).movements(any(), any());
+  }
+
+  @Test
+  void serializesSignedUnrealizedResultAfterPartialSale() throws Exception {
+    when(repository.findOwnedPositionRows(OWNER, PORTFOLIO))
+        .thenReturn(
+            List.of(
+                Optional.of(
+                    new PositionView(
+                        new AssetView(ASSET, "Ativo", null, ALLOCATION_CLASS, "Classe"),
+                        PositionAmounts.from(BigDecimal.ZERO, BigDecimal.ZERO),
+                        new QuoteView(
+                            UUID.randomUUID(),
+                            ASSET,
+                            new ManualQuote(new BigDecimal("9"), NOW.minusSeconds(60)),
+                            NOW)))));
+    when(repository.movementsForOwnedPortfolio(OWNER, PORTFOLIO))
+        .thenReturn(
+            List.of(
+                new PortfolioHoldingsRepository.Movement(
+                    PURCHASE,
+                    ASSET,
+                    "PURCHASE",
+                    LocalDate.of(2026, 11, 28),
+                    new BigDecimal("2"),
+                    new BigDecimal("10"),
+                    new BigDecimal("1"),
+                    new BigDecimal("21.00"),
+                    NOW),
+                new PortfolioHoldingsRepository.Movement(
+                    UUID.randomUUID(),
+                    ASSET,
+                    "SALE",
+                    LocalDate.of(2026, 11, 29),
+                    new BigDecimal("1"),
+                    new BigDecimal("12"),
+                    new BigDecimal("1"),
+                    new BigDecimal("12.00"),
+                    NOW)));
+    mvc.perform(get(ROOT + "/positions").with(authentication(auth())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.positions[0].totalCost").value("10.50"))
+        .andExpect(jsonPath("$.positions[0].marketValue").value("9.00"))
+        .andExpect(jsonPath("$.positions[0].unrealizedResult").value("-1.50"));
   }
 
   @Test

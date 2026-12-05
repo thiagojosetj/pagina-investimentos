@@ -1002,6 +1002,10 @@ export function PortfolioHoldings({
             Recarregar posições
           </button>
         </div>
+        <p className="wallet-hint">
+          Resultado estimado para estudo, sem impostos, proventos ou custos de
+          venda futuros. Não representa resultado fiscal.
+        </p>
         {loading && (
           <p role="status" className="wallet-notice">
             Carregando posições…
@@ -1050,6 +1054,14 @@ export function PortfolioHoldings({
                           {position.marketValue === null
                             ? 'Indisponível sem cotação'
                             : `R$ ${decimalLabel(position.marketValue)}`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Resultado não realizado estimado</dt>
+                        <dd>
+                          {position.unrealizedResult === null
+                            ? 'Indisponível sem cotação'
+                            : `R$ ${decimalLabel(position.unrealizedResult)}`}
                         </dd>
                       </div>
                       {position.latestQuote && (

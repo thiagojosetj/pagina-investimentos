@@ -314,11 +314,13 @@ public class PortfolioHoldingsController {
       String totalCost,
       String averagePrice,
       QuoteResponse latestQuote,
-      String marketValue) {
+      String marketValue,
+      String unrealizedResult) {
     static PositionResponse from(PositionView position) {
       var asset = position.asset();
       var amounts = position.amounts();
       var marketValue = position.marketValue();
+      var unrealizedResult = position.unrealizedResult();
       return new PositionResponse(
           asset.id(),
           asset.name(),
@@ -329,7 +331,8 @@ public class PortfolioHoldingsController {
           amounts.totalCost().toPlainString(),
           amounts.averagePrice() == null ? null : amounts.averagePrice().toPlainString(),
           QuoteResponse.from(position.latestQuote()),
-          marketValue == null ? null : marketValue.toPlainString());
+          marketValue == null ? null : marketValue.toPlainString(),
+          unrealizedResult == null ? null : unrealizedResult.toPlainString());
     }
   }
 }

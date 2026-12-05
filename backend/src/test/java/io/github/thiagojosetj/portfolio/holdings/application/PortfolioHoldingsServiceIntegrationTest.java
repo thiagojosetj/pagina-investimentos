@@ -513,6 +513,7 @@ class PortfolioHoldingsServiceIntegrationTest {
     var unquoted = service.findPositions(f.owner(), f.portfolio()).getFirst();
     assertThat(unquoted.latestQuote()).isNull();
     assertThat(unquoted.marketValue()).isNull();
+    assertThat(unquoted.unrealizedResult()).isEqualByComparingTo("0.00");
 
     var quote =
         service.recordQuote(
@@ -525,11 +526,36 @@ class PortfolioHoldingsServiceIntegrationTest {
     var empty = service.findPositions(f.owner(), f.portfolio()).getFirst();
     assertThat(empty.latestQuote()).isEqualTo(quote.quote());
     assertThat(empty.marketValue()).isEqualByComparingTo("0.00");
+    assertThat(empty.unrealizedResult()).isEqualByComparingTo("0.00");
 
     buy(f, "compra", "5", "4", "0");
     service.recordSale(f.owner(), f.portfolio(), f.asset(), "venda", TODAY, "1.5", "4", "0");
     assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().marketValue())
         .isEqualByComparingTo("35.43");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().unrealizedResult())
+        .isEqualByComparingTo("21.43");
+  }
+
+  @Test
+  void unrealizedResultUsesRemainingCostAfterPartialSaleIncludingPurchaseFee() {
+    var f = fixture();
+    buy(f, "purchase-result", "2", "10", "1");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().unrealizedResult())
+        .isNull();
+    service.recordSale(f.owner(), f.portfolio(), f.asset(), "sale-result", TODAY, "1", "12", "1");
+    service.recordQuote(
+        f.owner(), f.portfolio(), f.asset(), "quote-result", "12", "2026-11-29T18:00:00Z");
+    var position = service.findPositions(f.owner(), f.portfolio()).getFirst();
+    assertThat(position.amounts().totalCost()).isEqualByComparingTo("10.50");
+    assertThat(position.unrealizedResult()).isEqualByComparingTo("1.50");
+    service.recordQuote(
+        f.owner(), f.portfolio(), f.asset(), "loss-result", "9", "2026-11-29T18:01:00Z");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().unrealizedResult())
+        .isEqualByComparingTo("-1.50");
+    service.recordSale(
+        f.owner(), f.portfolio(), f.asset(), "full-sale-result", TODAY, "1", "9", "0");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().unrealizedResult())
+        .isEqualByComparingTo("0.00");
   }
 
   @Test
