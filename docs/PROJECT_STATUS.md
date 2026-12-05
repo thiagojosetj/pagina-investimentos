@@ -1,6 +1,6 @@
 # Status do projeto
 
-**Última verificação integral local (05/12/2026):** 266 testes backend com Docker/PostgreSQL 18.6 e 199 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+**Última verificação integral local (05/12/2026):** 269 testes backend com Docker/PostgreSQL 18.6 e 199 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
 
 ## Limite da simulação pública
 
@@ -12,9 +12,9 @@ A Carteira registra cotações imutáveis em BRL. A API seleciona a referência 
 
 Os testes focados passaram em 64 casos de domínio, API e integração com PostgreSQL 18.6, incluindo Flyway V5. A verificação frontend passou em 181 testes e conferiu formatação, lint, tipos e build. O formulário permite reenvio com a mesma chave e os mesmos dados enquanto a página permanece aberta. Recarregar recupera a última cotação aplicável, mas encerra esse rascunho.
 
-A implementação está disponível para verificação local. O dashboard consolidado e o preenchimento do simulador seguem no roadmap.
+A cotação manual e o preenchimento do simulador pela carteira salva foram integrados à `main` no PR #32. A demonstração pública continua sem carteira persistente; os perfis de carteira exigem ambiente próprio. O dashboard consolidado ainda depende das fórmulas restantes.
 
-**Atualizado em** 3 de dezembro de 2026.
+**Atualizado em** 5 de dezembro de 2026.
 
 ## INC-014 — venda manual e movimentações
 

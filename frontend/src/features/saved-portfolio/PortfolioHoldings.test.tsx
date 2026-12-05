@@ -46,6 +46,8 @@ const roundedSnapshot: PortfolioSimulationSnapshot = {
       displayOrder: 0,
       targetPercentage: '60.0000',
       currentAmount: '0.02',
+      currentPercentage: '100.0000',
+      deviationPercentagePoints: '40.0000',
       complete: true,
       positions: [
         {
@@ -76,6 +78,8 @@ const roundedSnapshot: PortfolioSimulationSnapshot = {
       displayOrder: 1,
       targetPercentage: '40.0000',
       currentAmount: '0.00',
+      currentPercentage: '0.0000',
+      deviationPercentagePoints: '-40.0000',
       complete: true,
       positions: [],
     },
@@ -142,6 +146,8 @@ function server(initial: PortfolioPosition[] = [position]) {
         displayOrder: target.displayOrder,
         targetPercentage: target.targetPercentage,
         currentAmount: '0.00',
+        currentPercentage: null,
+        deviationPercentagePoints: null,
         complete: true,
         positions: [],
       })),
@@ -289,6 +295,8 @@ describe('PortfolioHoldings', () => {
       .getByRole('heading', { name: 'Classe A' })
       .closest('li')!
     expect(firstClass).toHaveTextContent('Meta: 60,0000%')
+    expect(firstClass).toHaveTextContent('Participação atual: 100,0000%')
+    expect(firstClass).toHaveTextContent('Desvio da meta: +40,0000 p.p.')
     expect(firstClass).toHaveTextContent('Valor da classe: R$ 0,02')
     expect(firstClass).toHaveTextContent('Ativo A')
     expect(firstClass).toHaveTextContent('Ativo B')
@@ -299,6 +307,8 @@ describe('PortfolioHoldings', () => {
       .getByRole('heading', { name: 'Classe B' })
       .closest('li')!
     expect(emptyClass).toHaveTextContent('R$ 0,00')
+    expect(emptyClass).toHaveTextContent('Participação atual: 0,0000%')
+    expect(emptyClass).toHaveTextContent('Desvio da meta: -40,0000 p.p.')
     expect(emptyClass).toHaveTextContent('Nenhuma posição nesta classe')
   })
 
@@ -312,6 +322,8 @@ describe('PortfolioHoldings', () => {
           {
             ...roundedSnapshot.classes[0]!,
             currentAmount: null,
+            currentPercentage: null,
+            deviationPercentagePoints: null,
             complete: false,
             positions: [
               {
@@ -323,7 +335,11 @@ describe('PortfolioHoldings', () => {
               },
             ],
           },
-          roundedSnapshot.classes[1]!,
+          {
+            ...roundedSnapshot.classes[1]!,
+            currentPercentage: null,
+            deviationPercentagePoints: null,
+          },
         ],
       }),
     )
@@ -339,6 +355,7 @@ describe('PortfolioHoldings', () => {
     expect(overview).toHaveTextContent('Lance uma cotação para Ativo A')
     expect(overview).toHaveTextContent('Classe B')
     expect(overview).toHaveTextContent('R$ 0,00')
+    expect(overview).toHaveTextContent('Participação atual: Indisponível')
   })
 
   it('opens the existing quote form for a missing position and refreshes its class value', async () => {
@@ -360,10 +377,16 @@ describe('PortfolioHoldings', () => {
           {
             ...roundedSnapshot.classes[0]!,
             currentAmount: null,
+            currentPercentage: null,
+            deviationPercentagePoints: null,
             complete: false,
             positions: [missingPosition],
           },
-          roundedSnapshot.classes[1]!,
+          {
+            ...roundedSnapshot.classes[1]!,
+            currentPercentage: null,
+            deviationPercentagePoints: null,
+          },
         ],
       }),
     )
@@ -375,6 +398,8 @@ describe('PortfolioHoldings', () => {
           {
             ...roundedSnapshot.classes[0]!,
             currentAmount: '50.62',
+            currentPercentage: '100.0000',
+            deviationPercentagePoints: '40.0000',
             positions: [
               {
                 ...missingPosition,
@@ -430,6 +455,8 @@ describe('PortfolioHoldings', () => {
           {
             ...roundedSnapshot.classes[0]!,
             currentAmount: null,
+            currentPercentage: null,
+            deviationPercentagePoints: null,
             complete: false,
             positions: [
               {
@@ -443,7 +470,11 @@ describe('PortfolioHoldings', () => {
               },
             ],
           },
-          roundedSnapshot.classes[1]!,
+          {
+            ...roundedSnapshot.classes[1]!,
+            currentPercentage: null,
+            deviationPercentagePoints: null,
+          },
         ],
       }),
     )
@@ -502,12 +533,15 @@ describe('PortfolioHoldings', () => {
           classes: roundedSnapshot.classes.map((item) => ({
             ...item,
             currentAmount: '0.00',
+            currentPercentage: null,
+            deviationPercentagePoints: null,
             positions: [],
           })),
         }),
       ),
     )
     expect(overview).toHaveTextContent('R$ 0,00')
+    expect(overview).toHaveTextContent('Participação atual: Indisponível')
     expect(overview).not.toHaveTextContent('Ativo A')
   })
 
