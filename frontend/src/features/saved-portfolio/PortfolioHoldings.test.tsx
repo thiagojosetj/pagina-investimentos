@@ -9,7 +9,10 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SavedPortfolio } from './SavedPortfolio'
-import type { PortfolioPosition } from './contracts'
+import type {
+  PortfolioPosition,
+  PortfolioSimulationSnapshot,
+} from './contracts'
 
 const portfolioId = 'synthetic-wallet'
 const assetId = 'synthetic-asset'
@@ -29,6 +32,55 @@ const classes = [
     displayOrder: 1,
   },
 ]
+const roundedSnapshot: PortfolioSimulationSnapshot = {
+  portfolioId,
+  portfolioName: 'Carteira de teste',
+  portfolioVersion: 0,
+  currency: 'BRL',
+  capturedAt: '2026-12-01T12:00:00Z',
+  totalAmount: '0.02',
+  classes: [
+    {
+      classId: 'class-a',
+      name: 'Classe A',
+      displayOrder: 0,
+      targetPercentage: '60.0000',
+      currentAmount: '0.02',
+      complete: true,
+      positions: [
+        {
+          assetId: 'asset-one',
+          name: 'Ativo A',
+          code: null,
+          quantity: '0.5',
+          marketValue: '0.01',
+          missingQuote: false,
+          quotedAt: '2026-11-30T12:00:00Z',
+          source: 'MANUAL',
+        },
+        {
+          assetId: 'asset-two',
+          name: 'Ativo B',
+          code: null,
+          quantity: '0.5',
+          marketValue: '0.01',
+          missingQuote: false,
+          quotedAt: '2026-11-30T12:00:00Z',
+          source: 'MANUAL',
+        },
+      ],
+    },
+    {
+      classId: 'class-b',
+      name: 'Classe B',
+      displayOrder: 1,
+      targetPercentage: '40.0000',
+      currentAmount: '0.00',
+      complete: true,
+      positions: [],
+    },
+  ],
+}
 const position = {
   assetId,
   name: 'Ativo sintético',
@@ -75,6 +127,25 @@ function server(initial: PortfolioPosition[] = [position]) {
   const state = { authenticated: true }
   const positionRequest = vi.fn(async (_options: RequestInit) =>
     Response.json({ positions }),
+  )
+  const snapshotRequest = vi.fn(async (_options: RequestInit) =>
+    Response.json({
+      portfolioId,
+      portfolioName: 'Carteira de teste',
+      portfolioVersion: version,
+      currency: 'BRL',
+      capturedAt: '2026-11-11T12:00:00Z',
+      totalAmount: '0.00',
+      classes: savedTargets.map((target) => ({
+        classId: target.id,
+        name: target.name,
+        displayOrder: target.displayOrder,
+        targetPercentage: target.targetPercentage,
+        currentAmount: '0.00',
+        complete: true,
+        positions: [],
+      })),
+    }),
   )
   const assetRequest = vi.fn(async (_options: RequestInit) => {
     positions = [emptyPosition]
@@ -141,6 +212,8 @@ function server(initial: PortfolioPosition[] = [position]) {
         })
       case `${base}/positions`:
         return positionRequest(options)
+      case `${base}/simulation-snapshot`:
+        return snapshotRequest(options)
       case `${base}/targets`:
         savedTargets = JSON.parse(String(options.body)).targets
         version += 1
@@ -167,6 +240,7 @@ function server(initial: PortfolioPosition[] = [position]) {
   })
   return {
     positionRequest,
+    snapshotRequest,
     assetRequest,
     purchaseRequest,
     saleRequest,
@@ -200,6 +274,110 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('shows the server rounded class subtotal, overall total and an empty class', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Ativo A')
+    expect(
+      within(overview).getByText(/Valor de mercado das posições:/),
+    ).toHaveTextContent('R$ 0,02')
+    const firstClass = within(overview)
+      .getByRole('heading', { name: 'Classe A' })
+      .closest('li')!
+    expect(firstClass).toHaveTextContent('Meta: 60,0000%')
+    expect(firstClass).toHaveTextContent('Valor da classe: R$ 0,02')
+    expect(firstClass).toHaveTextContent('Ativo A')
+    expect(firstClass).toHaveTextContent('Ativo B')
+    expect(within(firstClass).getAllByText('R$ 0,01')).toHaveLength(2)
+    expect(firstClass).toHaveTextContent('Fonte: MANUAL')
+    expect(firstClass).toHaveTextContent('Possível defasagem')
+    const emptyClass = within(overview)
+      .getByRole('heading', { name: 'Classe B' })
+      .closest('li')!
+    expect(emptyClass).toHaveTextContent('R$ 0,00')
+    expect(emptyClass).toHaveTextContent('Nenhuma posição nesta classe')
+  })
+
+  it('marks the class and total incomplete when a positive position has no quote', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: null,
+        classes: [
+          {
+            ...roundedSnapshot.classes[0]!,
+            currentAmount: null,
+            complete: false,
+            positions: [
+              {
+                ...roundedSnapshot.classes[0]!.positions[0]!,
+                marketValue: null,
+                missingQuote: true,
+                quotedAt: null,
+                source: null,
+              },
+            ],
+          },
+          roundedSnapshot.classes[1]!,
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Sem cotação para esta posição')
+    expect(within(overview).getAllByText('Avaliação incompleta')).toHaveLength(
+      2,
+    )
+    expect(overview).toHaveTextContent('Sem cotação para esta posição')
+    expect(overview).toHaveTextContent('Lance uma cotação para Ativo A')
+    expect(overview).toHaveTextContent('Classe B')
+    expect(overview).toHaveTextContent('R$ 0,00')
+  })
+
+  it('replaces the old class photograph when refreshed', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
+    let finishRefresh!: (response: Response) => void
+    api.snapshotRequest.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishRefresh = resolve
+        }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Ativo A')
+    fireEvent.click(
+      within(overview).getByRole('button', { name: 'Atualizar fotografia' }),
+    )
+    expect(overview).not.toHaveTextContent('Ativo A')
+    expect(overview).toHaveTextContent('Atualizando valores por classe')
+    await act(async () =>
+      finishRefresh(
+        Response.json({
+          ...roundedSnapshot,
+          totalAmount: '0.00',
+          classes: roundedSnapshot.classes.map((item) => ({
+            ...item,
+            currentAmount: '0.00',
+            positions: [],
+          })),
+        }),
+      ),
+    )
+    expect(overview).toHaveTextContent('R$ 0,00')
+    expect(overview).not.toHaveTextContent('Ativo A')
+  })
+
   it('shows the saved estimate after refreshing and remounting', async () => {
     const api = server()
     const mounted = render(<SavedPortfolio />)
@@ -648,7 +826,11 @@ describe('PortfolioHoldings', () => {
     const holdings = screen.getByRole('region', {
       name: 'Ativos, movimentações e posições',
     })
-    expect(await within(holdings).findByText('R$ 0,00')).toBeVisible()
+    expect(
+      (await within(holdings).findAllByText('R$ 0,00')).some(
+        (element) => element.tagName === 'DD',
+      ),
+    ).toBe(true)
     expect(within(holdings).getByText('Sem posição')).toBeVisible()
   })
 

@@ -432,6 +432,7 @@ export async function readSimulationSnapshot(
     !Number.isSafeInteger(value.portfolioVersion) ||
     value.currency !== 'BRL' ||
     !isUtcTimestamp(value.capturedAt) ||
+    (value.totalAmount !== null && !isDecimal(value.totalAmount, 2)) ||
     !Array.isArray(value.classes) ||
     value.classes.length > 20 ||
     !value.classes.every(

@@ -8,6 +8,7 @@ import {
 import {
   createAsset,
   readPositions,
+  readSimulationSnapshot,
   recordPurchase,
   recordQuote,
   recordSale,
@@ -17,6 +18,7 @@ import { emptyHoldingsDraft, purchaseRequest } from './contracts'
 import type {
   HoldingsDraft,
   PortfolioPosition,
+  PortfolioSimulationSnapshot,
   PortfolioTarget,
 } from './contracts'
 
@@ -39,6 +41,13 @@ interface Positions {
   portfolioId: string
   classSnapshotVersion: number
   items: PortfolioPosition[]
+  loading: boolean
+  error?: WalletApiError
+}
+
+interface ClassSnapshotState {
+  portfolioId: string
+  value: PortfolioSimulationSnapshot | null
   loading: boolean
   error?: WalletApiError
 }
@@ -94,12 +103,16 @@ export function PortfolioHoldings({
   verifyPortfolioAccess,
 }: Props) {
   const [loaded, setLoaded] = useState<Positions | null>(null)
+  const [classSnapshot, setClassSnapshot] = useState<ClassSnapshotState | null>(
+    null,
+  )
   const [pendingMutation, setPendingMutation] = useState<Mutation | null>(null)
   const [quoteFormOpen, setQuoteFormOpen] = useState(draft.quote.key !== null)
   const [quoteFeedback, setQuoteFeedback] = useState<Feedback>(null)
   const [assetFeedback, setAssetFeedback] = useState<Feedback>(null)
   const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
   const reading = useRef<AbortController | null>(null)
+  const readingClasses = useRef<AbortController | null>(null)
   const mutation = useRef<AbortController | null>(null)
   const latestClassSnapshotVersion = useRef(portfolioVersion)
 
@@ -110,6 +123,8 @@ export function PortfolioHoldings({
   const current = loaded?.portfolioId === portfolioId ? loaded : null
   const positions = current?.items ?? []
   const loading = current?.loading ?? true
+  const currentClassSnapshot =
+    classSnapshot?.portfolioId === portfolioId ? classSnapshot : null
   const classNames = new Map(targets.map(({ id, name }) => [id, name]))
   const labelCounts = new Map<string, number>()
   const positionDetails = positions.map((position) => {
@@ -184,16 +199,49 @@ export function PortfolioHoldings({
       loading: true,
     }))
     loadPositions()
+    loadClassSnapshot()
+  }
+
+  function loadClassSnapshot() {
+    readingClasses.current?.abort()
+    const controller = new AbortController()
+    readingClasses.current = controller
+    setClassSnapshot({ portfolioId, value: null, loading: true })
+    void readSimulationSnapshot(portfolioId, controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) {
+          setClassSnapshot({ portfolioId, value, loading: false })
+        }
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return
+        const error = asWalletError(failure)
+        if (error.status === 401) {
+          onSessionExpired(error)
+          return
+        }
+        if (error.status === 404) {
+          onPortfolioUnavailable(portfolioId, error)
+          return
+        }
+        setClassSnapshot({ portfolioId, value: null, loading: false, error })
+      },
+    )
   }
 
   const loadSelectedPortfolio = useEffectEvent(loadPositions)
+  const loadSelectedClassSnapshot = useEffectEvent(loadClassSnapshot)
   useEffect(() => {
     loadSelectedPortfolio()
   }, [portfolioId])
+  useEffect(() => {
+    loadSelectedClassSnapshot()
+  }, [portfolioId, portfolioVersion])
 
   useLayoutEffect(
     () => () => {
       reading.current?.abort()
+      readingClasses.current?.abort()
       mutation.current?.abort()
       mutation.current = null
     },
@@ -772,6 +820,113 @@ export function PortfolioHoldings({
           </form>
         )}
       </div>
+
+      <section
+        className="wallet-class-overview"
+        aria-labelledby="wallet-class-title"
+      >
+        <div className="wallet-positions-header">
+          <h3 id="wallet-class-title">Valor por classe</h3>
+          <button
+            type="button"
+            disabled={pending || currentClassSnapshot?.loading}
+            onClick={loadClassSnapshot}
+          >
+            Atualizar fotografia
+          </button>
+        </div>
+        {currentClassSnapshot?.loading && (
+          <p role="status" className="wallet-notice">
+            Atualizando valores por classe…
+          </p>
+        )}
+        {currentClassSnapshot?.error && (
+          <p role="alert" className="wallet-error">
+            Valores por classe. {currentClassSnapshot.error.message}
+          </p>
+        )}
+        {currentClassSnapshot?.value && (
+          <>
+            <p className="wallet-hint">
+              Fotografia de{' '}
+              <time dateTime={currentClassSnapshot.value.capturedAt}>
+                {quoteTimeLabel(currentClassSnapshot.value.capturedAt)}
+              </time>
+              . Fonte manual; cotações podem estar defasadas.
+            </p>
+            <p className="wallet-class-total">
+              Valor de mercado das posições:{' '}
+              <strong>
+                {currentClassSnapshot.value.totalAmount === null
+                  ? 'Avaliação incompleta'
+                  : `R$ ${decimalLabel(currentClassSnapshot.value.totalAmount)}`}
+              </strong>
+            </p>
+            {currentClassSnapshot.value.classes.length === 0 ? (
+              <p className="wallet-empty">
+                Defina classes e metas nesta carteira.
+              </p>
+            ) : (
+              <ul className="wallet-class-list">
+                {currentClassSnapshot.value.classes
+                  .toSorted(
+                    (first, second) => first.displayOrder - second.displayOrder,
+                  )
+                  .map((item) => (
+                    <li key={item.classId}>
+                      <h4>{item.name}</h4>
+                      <p>Meta: {decimalLabel(item.targetPercentage)}%</p>
+                      <p>
+                        Valor da classe:{' '}
+                        <strong>
+                          {item.currentAmount === null
+                            ? 'Avaliação incompleta'
+                            : `R$ ${decimalLabel(item.currentAmount)}`}
+                        </strong>
+                      </p>
+                      {item.positions.length === 0 ? (
+                        <p className="wallet-empty">
+                          Nenhuma posição nesta classe.
+                        </p>
+                      ) : (
+                        <ul className="wallet-class-positions">
+                          {item.positions.map((position) => (
+                            <li key={position.assetId}>
+                              <span>
+                                {position.name}
+                                {position.code ? ` · ${position.code}` : ''}
+                              </span>
+                              <span>
+                                {position.marketValue === null
+                                  ? 'Sem cotação para esta posição'
+                                  : `R$ ${decimalLabel(position.marketValue)}`}
+                              </span>
+                              {position.quotedAt && (
+                                <small>
+                                  Fonte: {position.source} · Cotação de{' '}
+                                  <time dateTime={position.quotedAt}>
+                                    {quoteTimeLabel(position.quotedAt)}
+                                  </time>
+                                  {' · Possível defasagem.'}
+                                </small>
+                              )}
+                              {position.missingQuote && (
+                                <small className="wallet-error">
+                                  Lance uma cotação para {position.name} antes
+                                  de usar esta avaliação.
+                                </small>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
 
       <div className="wallet-positions">
         <div className="wallet-positions-header">

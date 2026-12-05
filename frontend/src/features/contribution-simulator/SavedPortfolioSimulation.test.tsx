@@ -25,6 +25,7 @@ const firstSnapshot: PortfolioSimulationSnapshot = {
   portfolioVersion: 1,
   currency: 'BRL',
   capturedAt: '2026-12-01T12:00:00Z',
+  totalAmount: '0.02',
   classes: [
     {
       classId: 'class-one',
@@ -155,6 +156,7 @@ describe('simulator with saved portfolio', () => {
     const user = userEvent.setup()
     vi.mocked(readSimulationSnapshot).mockResolvedValue({
       ...firstSnapshot,
+      totalAmount: null,
       classes: [
         {
           ...firstSnapshot.classes[0]!,
@@ -194,6 +196,7 @@ describe('simulator with saved portfolio', () => {
     vi.mocked(readSimulationSnapshot).mockResolvedValue({
       ...firstSnapshot,
       capturedAt: '2026-12-02T12:00:00Z',
+      totalAmount: '1.02',
       classes: [
         { ...firstSnapshot.classes[0]!, currentAmount: '1.02' },
         firstSnapshot.classes[1]!,
@@ -243,6 +246,7 @@ describe('simulator with saved portfolio', () => {
             ...firstSnapshot,
             portfolioId: 'portfolio-two',
             portfolioName: 'Outra carteira fictícia',
+            totalAmount: '9.00',
             classes: [
               {
                 ...firstSnapshot.classes[0]!,
@@ -447,6 +451,7 @@ describe('simulator with saved portfolio', () => {
     const user = userEvent.setup()
     vi.mocked(readSimulationSnapshot).mockResolvedValue({
       ...firstSnapshot,
+      totalAmount: '1000000000000000.00',
       classes: [
         { ...firstSnapshot.classes[0]!, currentAmount: '1000000000000000.00' },
         firstSnapshot.classes[1]!,

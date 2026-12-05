@@ -310,6 +310,13 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 - **Verificações:** carteira vazia, posição sem avaliação, cotação defasada, troca de carteira, acesso cruzado e atualização da fotografia.
 - **Definition of Done:** o simulador reproduz a soma por classe da fotografia selecionada e permite voltar ao preenchimento manual. Distribuição por ativo só entra após metas ou regra por ativo aprovadas.
 
+### INC-025 — Visão por classe na Carteira privada
+
+- **Status:** implementado e validado localmente em 05/12/2026; sem merge, push ou deploy.
+- **Objetivo:** conferir na carteira selecionada as posições, metas, valores e datas que formam cada subtotal usado no simulador.
+- **Critérios de aceite:** a Carteira e o simulador consomem a mesma fotografia autenticada; valores de posição, classe e total vêm do backend; classes vazias valem zero, avaliações incompletas identificam o ativo sem cotação; atualização e troca de carteira descartam a fotografia anterior.
+- **Verificações:** dois ativos de 0,5 unidade com cotação de R$ 0,01 valem R$ 0,01 cada, classe e total de R$ 0,02 nos dois fluxos; classe vazia, cotação ausente, atualização e isolamento.
+
 ## Pós-MVP candidato
 
 Prioridade futura, sujeita a pesquisa e aprovação: filtros históricos avançados, watchlist, benchmarks, importação CSV/Excel idempotente, exportação segura, notificações, múltiplas moedas, deploy da aplicação e E2E no navegador.

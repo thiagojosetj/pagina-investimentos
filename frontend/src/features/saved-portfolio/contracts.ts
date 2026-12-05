@@ -28,6 +28,7 @@ export interface PortfolioSimulationSnapshot {
   portfolioVersion: number
   currency: 'BRL'
   capturedAt: string
+  totalAmount: string | null
   classes: Array<{
     classId: string
     name: string

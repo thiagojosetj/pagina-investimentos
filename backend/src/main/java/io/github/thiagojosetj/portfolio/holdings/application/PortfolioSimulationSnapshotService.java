@@ -59,7 +59,14 @@ public class PortfolioSimulationSnapshotService {
                       items);
                 })
             .toList();
-    return new Snapshot(portfolio.id(), portfolio.name(), portfolio.version(), capturedAt, classes);
+    BigDecimal total =
+        classes.stream().allMatch(ClassValue::complete)
+            ? classes.stream()
+                .map(ClassValue::currentAmount)
+                .reduce(new BigDecimal("0.00"), BigDecimal::add)
+            : null;
+    return new Snapshot(
+        portfolio.id(), portfolio.name(), portfolio.version(), capturedAt, total, classes);
   }
 
   private static PositionValue positionValue(PositionView position) {
@@ -83,6 +90,7 @@ public class PortfolioSimulationSnapshotService {
       String portfolioName,
       long portfolioVersion,
       Instant capturedAt,
+      BigDecimal totalAmount,
       List<ClassValue> classes) {}
 
   public record ClassValue(

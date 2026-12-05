@@ -442,3 +442,47 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.wallet-class-overview {
+  margin-top: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.75rem;
+}
+
+.wallet-class-total {
+  margin: 1rem 0;
+}
+
+.wallet-class-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wallet-class-list > li {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+}
+
+.wallet-class-list h4 {
+  margin: 0 0 0.5rem;
+}
+
+.wallet-class-positions {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.wallet-class-positions li {
+  overflow-wrap: anywhere;
+}
+
+.wallet-class-positions span,
+.wallet-class-positions small {
+  display: block;
+}

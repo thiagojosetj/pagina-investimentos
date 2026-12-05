@@ -86,6 +86,31 @@ function server(initial: Portfolio[] = [], authenticated = false) {
     }
     if (path === '/api/v1/portfolios')
       return json({ portfolios: state.portfolios })
+    if (path.endsWith('/simulation-snapshot')) {
+      const portfolioId = path.split('/')[4]
+      const portfolio =
+        state.portfolios.find((item) => item.id === portfolioId) ??
+        ({ ...examplePortfolio(), id: portfolioId } as ReturnType<
+          typeof examplePortfolio
+        >)
+      return json({
+        portfolioId,
+        portfolioName: portfolio.name,
+        portfolioVersion: portfolio.version,
+        currency: 'BRL',
+        capturedAt: '2026-11-11T12:00:00Z',
+        totalAmount: '0.00',
+        classes: portfolio.targets.map((target) => ({
+          classId: target.id,
+          name: target.name,
+          displayOrder: target.displayOrder,
+          targetPercentage: target.targetPercentage,
+          currentAmount: '0.00',
+          complete: true,
+          positions: [],
+        })),
+      })
+    }
     if (path.endsWith('/positions')) return json({ positions: [] })
     if (path.endsWith('/targets')) {
       if (state.saveStatus !== 200) return json({}, state.saveStatus)
@@ -1564,6 +1589,71 @@ describe('private holdings lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: /Carteira fictícia/ }))
     expect(await screen.findByText('R$ 62,00')).toBeVisible()
     expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+  })
+
+  it('clears the class photograph on wallet switch and logout', async () => {
+    const first = examplePortfolio()
+    const second = {
+      ...first,
+      id: 'synthetic-other-wallet',
+      name: 'Segunda carteira',
+    }
+    const { fetchMock } = server([first, second], true)
+    const original = fetchMock.getMockImplementation()!
+    let finishSecond!: (value: Response) => void
+    const snapshot = (portfolio: Portfolio, positionName: string) => ({
+      portfolioId: portfolio.id,
+      portfolioName: portfolio.name,
+      portfolioVersion: portfolio.version,
+      currency: 'BRL',
+      capturedAt: '2026-11-11T12:00:00Z',
+      totalAmount: '0.01',
+      classes: portfolio.targets.map((target, index) => ({
+        classId: target.id,
+        name: target.name,
+        displayOrder: target.displayOrder,
+        targetPercentage: target.targetPercentage,
+        currentAmount: index === 0 ? '0.01' : '0.00',
+        complete: true,
+        positions:
+          index === 0
+            ? [
+                {
+                  assetId: `${portfolio.id}-asset`,
+                  name: positionName,
+                  code: null,
+                  quantity: '1',
+                  marketValue: '0.01',
+                  missingQuote: false,
+                  quotedAt: '2026-11-10T12:00:00Z',
+                  source: 'MANUAL',
+                },
+              ]
+            : [],
+      })),
+    })
+    fetchMock.mockImplementation(async (path, options) => {
+      if (path === `/api/v1/portfolios/${first.id}/simulation-snapshot`)
+        return json(snapshot(first, 'Ativo privado A'))
+      if (path === `/api/v1/portfolios/${second.id}/simulation-snapshot`)
+        return new Promise<Response>((resolve) => {
+          finishSecond = resolve
+        })
+      return original(path, options)
+    })
+    render(<SavedPortfolio />)
+    expect(await screen.findByText('Ativo privado A')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /Segunda carteira/ }))
+    expect(screen.queryByText('Ativo privado A')).not.toBeInTheDocument()
+    await waitFor(() => expect(finishSecond).toBeDefined())
+    await act(async () =>
+      finishSecond(json(snapshot(second, 'Ativo privado B'))),
+    )
+    expect(await screen.findByText('Ativo privado B')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Sair' }))
+    await waitFor(() =>
+      expect(screen.queryByText('Ativo privado B')).not.toBeInTheDocument(),
+    )
   })
 
   it('aborts a pending purchase on logout and clears its fields and key before a new login', async () => {

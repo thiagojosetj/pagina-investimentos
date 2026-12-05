@@ -37,6 +37,7 @@ public class PortfolioSimulationSnapshotController {
       long portfolioVersion,
       String currency,
       Instant capturedAt,
+      String totalAmount,
       List<ClassResponse> classes) {
     static SnapshotResponse from(Snapshot snapshot) {
       return new SnapshotResponse(
@@ -45,6 +46,7 @@ public class PortfolioSimulationSnapshotController {
           snapshot.portfolioVersion(),
           "BRL",
           snapshot.capturedAt(),
+          snapshot.totalAmount() == null ? null : snapshot.totalAmount().toPlainString(),
           snapshot.classes().stream().map(ClassResponse::from).toList());
     }
   }
