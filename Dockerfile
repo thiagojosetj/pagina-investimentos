@@ -6,13 +6,12 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM eclipse-temurin:21-jdk-jammy AS backend-build
+FROM maven:3.9.16-eclipse-temurin-21 AS backend-build
 WORKDIR /workspace/backend
-COPY backend/mvnw backend/pom.xml ./
-COPY backend/.mvn/ ./.mvn/
+COPY backend/pom.xml ./
 COPY backend/src/ ./src/
 COPY --from=frontend-build /workspace/frontend/dist/ ./src/main/resources/static/
-RUN ./mvnw --batch-mode --no-transfer-progress -DskipTests package
+RUN mvn --batch-mode --no-transfer-progress -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
