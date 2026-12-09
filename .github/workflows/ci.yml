@@ -95,7 +95,27 @@ jobs:
           persist-credentials: false
 
       - name: Build single-service image
-        run: docker build --tag portfolio-demo:ci .
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            build_log=$(mktemp)
+            if docker build --tag portfolio-demo:ci . 2>&1 | tee "$build_log"; then
+              rm -f "$build_log"
+              exit 0
+            fi
+
+            if ! grep -Eq 'repo\.maven\.apache\.org/maven2.*status code: 429' "$build_log"; then
+              rm -f "$build_log"
+              exit 1
+            fi
+            rm -f "$build_log"
+
+            if (( attempt == 3 )); then
+              exit 1
+            fi
+            sleep $((15 * attempt))
+          done
 
       - name: Smoke-test the packaged site and API
         shell: bash
