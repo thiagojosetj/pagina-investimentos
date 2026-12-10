@@ -6,7 +6,6 @@ import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.Posit
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.PurchaseView;
 import io.github.thiagojosetj.portfolio.holdings.application.HoldingsViews.QuoteView;
 import io.github.thiagojosetj.portfolio.holdings.application.PortfolioHoldingsService;
-import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
 import io.github.thiagojosetj.portfolio.identity.security.SessionPrincipal;
 import java.util.List;
 import java.util.UUID;
@@ -178,8 +177,10 @@ public class PortfolioHoldingsController {
       String unitPrice,
       String fee,
       String grossAmount,
-      String createdAt) {
-    static MovementResponse from(PortfolioHoldingsRepository.Movement movement) {
+      String createdAt,
+      String realizedResult) {
+    static MovementResponse from(PortfolioHoldingsService.MovementWithResult entry) {
+      var movement = entry.movement();
       return new MovementResponse(
           movement.id(),
           movement.assetId(),
@@ -189,7 +190,8 @@ public class PortfolioHoldingsController {
           movement.price().toPlainString(),
           movement.fee().toPlainString(),
           movement.amount().toPlainString(),
-          movement.createdAt().toString());
+          movement.createdAt().toString(),
+          entry.realizedResult() == null ? null : entry.realizedResult().toPlainString());
     }
   }
 

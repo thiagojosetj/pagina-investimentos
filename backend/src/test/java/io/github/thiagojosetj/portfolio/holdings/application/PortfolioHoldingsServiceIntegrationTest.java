@@ -95,18 +95,73 @@ class PortfolioHoldingsServiceIntegrationTest {
     var first = service.findMovements(f.owner(), f.portfolio(), f.asset(), 0, 2);
     var second = service.findMovements(f.owner(), f.portfolio(), f.asset(), 1, 2);
     assertThat(first.movements())
-        .extracting(Movement::type)
+        .extracting(entry -> entry.movement().type())
         .containsExactly("PURCHASE", "PURCHASE");
     assertThat(first.movements())
-        .extracting(Movement::amount)
+        .extracting(entry -> entry.movement().amount())
         .containsExactly(new BigDecimal("31.00"), new BigDecimal("42.00"));
+    assertThat(first.movements()).allSatisfy(entry -> assertThat(entry.realizedResult()).isNull());
     assertThat(first.hasMore()).isTrue();
-    assertThat(second.movements()).extracting(Movement::type).containsExactly("SALE");
+    assertThat(second.movements())
+        .extracting(entry -> entry.movement().type())
+        .containsExactly("SALE");
+    assertThat(second.movements().getFirst().realizedResult()).isEqualByComparingTo("0.40");
     assertThat(second.hasMore()).isFalse();
     assertThatThrownBy(() -> service.findMovements(other.owner(), f.portfolio(), f.asset(), 0, 20))
         .isInstanceOf(PortfolioNotFoundException.class);
     assertThatThrownBy(() -> service.findMovements(f.owner(), f.portfolio(), other.asset(), 0, 20))
         .isInstanceOf(PortfolioNotFoundException.class);
+  }
+
+  @Test
+  void saleHistoryReplaysAllMovementsBeforePagingAndRecalculatesRetroactivePurchase() {
+    var f = fixture();
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "base", "2026-11-27", "10", "100", "2");
+    service.recordSale(
+        f.owner(), f.portfolio(), f.asset(), "first-sale", "2026-11-28", "4", "120", "1");
+    service.recordSale(f.owner(), f.portfolio(), f.asset(), "second-sale", TODAY, "6", "90", "0");
+
+    var before = service.findMovements(f.owner(), f.portfolio(), f.asset(), 1, 1);
+    assertThat(before.movements().getFirst().realizedResult()).isEqualByComparingTo("78.20");
+    assertThat(
+            service
+                .findMovements(f.owner(), f.portfolio(), f.asset(), 2, 1)
+                .movements()
+                .getFirst()
+                .realizedResult())
+        .isEqualByComparingTo("-61.20");
+
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "retro", "2026-11-27", "10", "50", "0");
+    var after = service.findMovements(f.owner(), f.portfolio(), f.asset(), 2, 1);
+    assertThat(after.movements().getFirst().realizedResult()).isEqualByComparingTo("178.60");
+    assertThat(
+            service
+                .findMovements(f.owner(), f.portfolio(), f.asset(), 3, 1)
+                .movements()
+                .getFirst()
+                .realizedResult())
+        .isEqualByComparingTo("89.40");
+  }
+
+  @Test
+  void sameDaySalesRetainFractionalCostRemainderForFinalSale() {
+    var f = fixture();
+    service.recordPurchase(
+        f.owner(), f.portfolio(), f.asset(), "fraction-buy", TODAY, "3", "0.33333333", "0");
+    service.recordSale(
+        f.owner(), f.portfolio(), f.asset(), "fraction-sale-one", TODAY, "1", "1", "0");
+    service.recordSale(
+        f.owner(), f.portfolio(), f.asset(), "fraction-sale-two", TODAY, "2", "1", "0");
+
+    var history = service.findMovements(f.owner(), f.portfolio(), f.asset(), 0, 20).movements();
+    assertThat(history).hasSize(3);
+    assertThat(history.get(0).realizedResult()).isNull();
+    assertThat(history.get(1).realizedResult()).isEqualByComparingTo("0.67");
+    assertThat(history.get(2).realizedResult()).isEqualByComparingTo("1.33");
+    assertThat(service.findPositions(f.owner(), f.portfolio()).getFirst().amounts().totalCost())
+        .isEqualByComparingTo("0.00");
   }
 
   @Test
