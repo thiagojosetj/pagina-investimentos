@@ -390,6 +390,10 @@ export async function readMovements(
         isDecimal(movement.unitPrice, 8) &&
         isDecimal(movement.fee, 2) &&
         isDecimal(movement.grossAmount, 2) &&
+        (movement.type === 'PURCHASE'
+          ? movement.realizedResult === null
+          : typeof movement.realizedResult === 'string' &&
+            /^-?\d+\.\d{2}$/.test(movement.realizedResult)) &&
         isUtcTimestamp(movement.createdAt),
     )
   )

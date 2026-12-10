@@ -232,6 +232,13 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 - **Critérios de aceite:** página privada de até 100 movimentos (20 por padrão), propriedade de carteira e ativo, ordem por data da operação, criação e sequência persistida; carteira trocada não conserva histórico na tela.
 - **Verificações:** fluxo de compra/venda, lançamento retroativo, carteira e ativo alheios, vazio, paginação, erro e teclado.
 
+### CART-9 — Resultado realizado educacional por venda
+
+- **Status:** implementação local em validação.
+- **Objetivo:** mostrar no histórico privado o resultado derivado de cada venda em BRL.
+- **Regra:** receita bruta menos taxa de venda e custo retirado; custo de compra inclui taxa, venda parcial usa proporção com `HALF_UP` em centavos e venda total remove o residual. Recalcular o histórico inteiro antes da paginação, inclusive após compra retroativa. Compra não tem resultado.
+- **Limites:** sem total realizado, rentabilidade, tributos, caixa, proventos ou cotação externa.
+
 ### INC-015A — Histórico privado de cotações manuais
 
 - **Status:** implementado, validado e integrado à `main` remota (PR #36).
