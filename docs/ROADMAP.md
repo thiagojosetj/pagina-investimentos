@@ -190,7 +190,7 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### INC-012 — Ratificar modelo de movimentações
 
-- **Status:** o INC-012A ratificou as regras da compra manual e da posição derivada em 29/11/2026. Venda e estorno seguem sujeitos a decisões futuras.
+- **Status** — O INC-012A ratificou as regras da compra manual e da posição derivada em 29/11/2026. A [venda manual](MANUAL_SALE_DESIGN.md) foi implementada no INC-014. O estorno segue pendente de decisão.
 - **Regras aprovadas para compra:** [`MANUAL_PURCHASE_PLAN.md`](MANUAL_PURCHASE_PLAN.md).
 - **Objetivo:** definir ativos, compras, vendas, custos, ordenação, correções e auditoria.
 - **Dependências:** INC-011.
@@ -223,7 +223,7 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 - **Dependências:** INC-013 e INC-014.
 - **Critérios de aceite:** histórico imutável e idempotente, escolha da cotação por referência e recebimento, fonte `MANUAL`, possível defasagem visível e valor indisponível quando falta cotação.
 - **Verificações:** precisão, sessão e CSRF, API, PostgreSQL com concorrência, isolamento entre usuários e fluxo de interface. Os resultados locais estão no [status do projeto](PROJECT_STATUS.md#inc-015--cotação-manual-e-valor-estimado-por-posição).
-- **Definition of Done:** usuário registra e recupera a cotação e a estimativa por posição. A visão por classe e a integração com o simulador foram entregues no INC-024 (PR #32); os indicadores adicionais seguem em INC-017.
+- **Definition of Done** — O usuário registra e recupera a cotação e a estimativa por posição. O PR #32 integrou o preenchimento do simulador pela carteira salva (INC-024) e a visão por classe na Carteira privada (INC-025).
 
 ### INC-014A — Histórico privado de movimentações por ativo
 
@@ -234,9 +234,10 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 
 ### CART-9 — Resultado realizado educacional por venda
 
-- **Status:** implementação local em validação.
+- **Status** — Integrado à `main` no PR #52 em 15/12/2026.
 - **Objetivo:** mostrar no histórico privado o resultado derivado de cada venda em BRL.
 - **Regra:** receita bruta menos taxa de venda e custo retirado; custo de compra inclui taxa, venda parcial usa proporção com `HALF_UP` em centavos e venda total remove o residual. Recalcular o histórico inteiro antes da paginação, inclusive após compra retroativa. Compra não tem resultado.
+- **Verificação do cliente** — `readMovements` aceita `realizedResult` nulo nas compras e texto decimal com duas casas nas vendas, incluindo prejuízo e zero. Um único registro incompatível invalida a página inteira.
 - **Limites:** sem total realizado, rentabilidade, tributos, caixa, proventos ou cotação externa.
 
 ### INC-015A — Histórico privado de cotações manuais
@@ -252,7 +253,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-016 — Definir indicadores e fórmulas
 
-- **Status:** fórmula limitada de resultado não realizado estimado por posição, soma por classe e total da fotografia implementados; demais indicadores ainda exigem definição.
+- **Status** — A fotografia privada mostra o resultado não realizado estimado por posição, classe e no total. O histórico mostra o resultado realizado educacional de cada venda (CART-9). Os demais indicadores ainda exigem definição.
 - **Objetivo:** definir patrimônio, saldo, custo, preço médio, resultados, rentabilidade e indicadores de proventos sem ambiguidade.
 - **Dependências:** modelo de movimentações do INC-012.
 - **Critérios de aceite:** período, fórmula, escala, arredondamento e tratamento de compras, vendas, custos e proventos documentados.
