@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createAsset,
+  readMovements,
   readQuoteHistory,
   readPositions,
   readSession,
@@ -241,6 +242,77 @@ function mutationServer(result: unknown, status: number) {
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
+
+describe('movement history API', () => {
+  const portfolioId = 'synthetic/portfolio'
+  const buy = {
+    ...amounts,
+    id: 'purchase',
+    assetId: asset.id,
+    type: 'PURCHASE',
+    fee: '0.00',
+    grossAmount: '60.00',
+    realizedResult: null,
+    createdAt: purchase.createdAt,
+  }
+  function sale(id: string, price: string, realizedResult: string) {
+    return {
+      ...buy,
+      id,
+      type: 'SALE',
+      quantity: '1',
+      unitPrice: price,
+      grossAmount: price,
+      realizedResult,
+    }
+  }
+  const page = {
+    page: 0,
+    size: 20,
+    hasMore: false,
+    movements: [
+      buy,
+      sale('gain', '22.00', '2.00'),
+      sale('loss', '19.50', '-0.50'),
+      sale('even', '20.00', '0.00'),
+    ],
+  }
+
+  it('preserves null for purchases and two-decimal gains, losses and zero for sales', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(page)))
+    await expect(
+      readMovements(portfolioId, asset.id, 0, new AbortController().signal),
+    ).resolves.toEqual(page)
+  })
+
+  it.each([
+    ['purchase', undefined],
+    ['purchase', '0.00'],
+    ['gain', undefined],
+    ['gain', null],
+    ['gain', 2],
+    ['gain', '2.0'],
+    ['gain', '2.000'],
+    ['gain', '2e0'],
+  ])(
+    'rejects the whole page when %s has realizedResult %j',
+    async (id, realizedResult) => {
+      const movements = page.movements.map((movement) =>
+        movement.id === id ? { ...movement, realizedResult } : movement,
+      )
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(Response.json({ ...page, movements })),
+      )
+      await expect(
+        readMovements(portfolioId, asset.id, 0, new AbortController().signal),
+      ).rejects.toMatchObject({
+        name: 'WalletApiError',
+        message: expect.stringContaining('resposta inesperada'),
+      })
+    },
+  )
+})
 
 describe('manual holdings API', () => {
   it('loads a bounded quote page and rejects a quote for another asset', async () => {
