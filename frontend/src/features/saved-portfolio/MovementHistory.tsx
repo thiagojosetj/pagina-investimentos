@@ -113,6 +113,20 @@ export function MovementHistory({
                       : 'Receita bruta'}
                     {' R$ '}
                     {movement.grossAmount.replace('.', ',')}
+                    {movement.type === 'SALE' &&
+                      movement.realizedResult !== null && (
+                        <span>
+                          {' · Resultado realizado educacional: '}
+                          {movement.realizedResult.startsWith('-')
+                            ? 'prejuízo de R$ '
+                            : movement.realizedResult === '0.00'
+                              ? 'R$ '
+                              : 'ganho de R$ '}
+                          {movement.realizedResult
+                            .replace('-', '')
+                            .replace('.', ',')}
+                        </span>
+                      )}
                   </li>
                 ))}
               </ol>

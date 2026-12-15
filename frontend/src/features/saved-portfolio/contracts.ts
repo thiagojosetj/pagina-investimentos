@@ -137,6 +137,7 @@ export interface PortfolioMovement {
   unitPrice: string
   fee: string
   grossAmount: string
+  realizedResult: string | null
   createdAt: string
 }
 

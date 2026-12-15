@@ -15,10 +15,12 @@ import io.github.thiagojosetj.portfolio.holdings.domain.TradeDatePolicy;
 import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository;
 import io.github.thiagojosetj.portfolio.holdings.persistence.PortfolioHoldingsRepository.Movement;
 import io.github.thiagojosetj.portfolio.management.application.PortfolioNotFoundException;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -156,14 +158,30 @@ public class PortfolioHoldingsService {
     return position;
   }
 
-  public record MovementPage(List<Movement> movements, int page, int size, boolean hasMore) {}
+  public record MovementWithResult(Movement movement, BigDecimal realizedResult) {}
+
+  public record MovementPage(
+      List<MovementWithResult> movements, int page, int size, boolean hasMore) {}
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public MovementPage findMovements(UUID owner, UUID portfolio, UUID asset, int page, int size) {
     if (!repository.ownedAssetExists(owner, portfolio, asset))
       throw new PortfolioNotFoundException();
-    var rows = repository.movementPage(owner, portfolio, asset, page, size);
-    return new MovementPage(rows.stream().limit(size).toList(), page, size, rows.size() > size);
+    var position = MovementPosition.empty();
+    var rows = new ArrayList<MovementWithResult>();
+    for (var movement : repository.movements(portfolio, asset)) {
+      if (movement.type().equals("PURCHASE")) {
+        position = position.purchase(movement.quantity(), movement.amount());
+        rows.add(new MovementWithResult(movement, null));
+      } else {
+        var sale = position.sale(movement.quantity(), movement.amount(), movement.fee());
+        rows.add(new MovementWithResult(movement, sale.result()));
+        position = sale.remaining();
+      }
+    }
+    int from = (int) Math.min((long) page * size, rows.size());
+    int to = Math.min(from + size, rows.size());
+    return new MovementPage(List.copyOf(rows.subList(from, to)), page, size, to < rows.size());
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
