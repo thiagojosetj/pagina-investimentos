@@ -822,6 +822,36 @@ describe('SavedPortfolio', () => {
     ).toHaveLength(4)
   })
 
+  it('updates the empty allocation panel only after the first class is saved', async () => {
+    const user = userEvent.setup()
+    server([{ ...examplePortfolio(), targets: [] }], true)
+    render(<SavedPortfolio />)
+    const empty = await screen.findByText(
+      'Defina classes e metas nesta carteira.',
+    )
+    const save = screen.getByRole('button', { name: 'Salvar metas' })
+    expect(save).toBeDisabled()
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Adicionar classe' }))
+    await user.type(screen.getByLabelText('Nome da classe 1'), 'Reserva')
+    expect(save).toHaveAccessibleDescription(
+      /soma das metas deve ser exatamente 100%/,
+    )
+    expect(save).toBeDisabled()
+    const target = screen.getByLabelText('Meta da classe 1')
+    await user.clear(target)
+    await user.type(target, '100')
+    expect(save).toHaveAccessibleDescription(/Metas somam 100%/)
+    expect(save).toBeEnabled()
+    expect(empty).toBeVisible()
+    await user.click(save)
+    const saved = await screen.findByRole('heading', { name: 'Reserva' })
+    expect(saved.closest('li')).toHaveTextContent('Meta: 100,0000%')
+    expect(empty).not.toBeInTheDocument()
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument()
+  })
+
   it('focuses the new class name and associates validation with the save control', async () => {
     const user = userEvent.setup()
     server([examplePortfolio()], true)
@@ -2326,6 +2356,7 @@ describe('private holdings lifecycle', () => {
     })
     render(<SavedPortfolio />)
     expect(await screen.findByText('Ativo privado A')).toBeVisible()
+    expect(screen.getAllByRole('figure')).toHaveLength(4)
     expect(
       screen.getByRole('button', {
         name: /^Atualizar cotação de Ativo privado A/,
@@ -2336,6 +2367,7 @@ describe('private holdings lifecycle', () => {
     ).toHaveTextContent('R$ -0,99')
     fireEvent.click(screen.getByRole('button', { name: /Segunda carteira/ }))
     expect(screen.queryByText('Ativo privado A')).not.toBeInTheDocument()
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', {
         name: /^Atualizar cotação de Ativo privado A/,
@@ -2349,6 +2381,7 @@ describe('private holdings lifecycle', () => {
       finishSecond(json(snapshot(second, 'Ativo privado B'))),
     )
     expect(await screen.findByText('Ativo privado B')).toBeVisible()
+    expect(screen.getAllByRole('figure')).toHaveLength(4)
     expect(
       screen.getByRole('button', {
         name: /^Atualizar cotação de Ativo privado B/,
@@ -2361,6 +2394,10 @@ describe('private holdings lifecycle', () => {
     await waitFor(() =>
       expect(screen.queryByText('Ativo privado B')).not.toBeInTheDocument(),
     )
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Atalhos da carteira' }),
+    ).not.toBeInTheDocument()
   })
 
   it('aborts a pending purchase on logout and clears its fields and key before a new login', async () => {

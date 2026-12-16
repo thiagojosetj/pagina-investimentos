@@ -264,6 +264,12 @@ Implementada e validada localmente em 05/12/2026. A carteira selecionada exibe m
 
 `npm ci` instalou 102 pacotes. `scripts/check.ps1` com Docker/PostgreSQL 18.6 passou com 258 testes backend e 196 frontend em 12 arquivos, além de formatação, lint, tipos e builds. A revisão independente não encontrou falha reproduzível. No navegador local com banco descartável, uma compra fictícia de 3,5 unidades sem cotação exibiu avaliação incompleta e o nome do ativo; após cotação de R$ 10,12345678, posição, classe, total da carteira e patrimônio inicial no simulador exibiram R$ 35,43. O aporte foi simulado e o retorno ao modo manual restaurou o rascunho. Sem merge, push ou deploy.
 
+## INC-017 — Painel de alocação da Carteira privada
+
+Em 15/12/2026, a implementação local passou a mostrar os totais e a comparação das classes antes dos formulários de ativos e movimentações. O [painel](PROJECT_SPEC.md#painel-de-alocação-da-carteira-privada) usa a fotografia privada existente. A demonstração pública continua separada. Esta etapa do INC-020 cobre apenas a composição atual por classe.
+
+Os 83 testes de `PortfolioHoldings` e `SavedPortfolio` passaram, assim como a verificação de tipos e a formatação dos arquivos alterados no frontend. Os cenários incluem a atualização do painel vazio após salvar a primeira classe, percentuais fracionários, metas nos extremos, total zero, falta de cotação, troca de carteira, saída, atualização e nova tentativa após erro.
+
 ## Continuação do fluxo de cotação e tempo dos testes
 
 Uma posição positiva sem cotação na visão por classe oferece “Lançar cotação”. A ação seleciona o ativo no formulário existente e foca o preço quando a posição terminou de carregar; fica indisponível se a leitura está pendente ou falhou. Após o registro, a fotografia da carteira é atualizada. A revisão independente detectou e confirmou a correção da chegada da fotografia antes da lista de posições. No navegador com banco descartável, uma compra fictícia sem cotação deixou a classe incompleta; o atalho abriu o formulário com ativo/foco corretos e a cotação de R$ 10,25 atualizou posição, classe e total para R$ 10,25.

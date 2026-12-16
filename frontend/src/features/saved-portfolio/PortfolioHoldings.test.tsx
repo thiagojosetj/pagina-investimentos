@@ -294,6 +294,11 @@ function button(name: string) {
   return screen.getByRole('button', { name })
 }
 
+function expectAllocationBar(chart: HTMLElement, width: string, left: string) {
+  expect(chart.querySelector('.wallet-allocation-fill')).toHaveStyle({ width })
+  expect(chart.querySelector('.wallet-allocation-marker')).toHaveStyle({ left })
+}
+
 async function fillPurchase() {
   await screen.findByRole('option', { name: /Ativo sintético/ })
   change('Ativo da compra', assetId)
@@ -414,6 +419,114 @@ describe('PortfolioHoldings', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('compares fractional allocations in display order using saved targets even while editing', async () => {
+    const api = server([])
+    const [first, second] = roundedSnapshot.classes
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        totalAmount: '0.03',
+        totalUnrealizedResult: '-1.97',
+        classes: [
+          {
+            ...second,
+            currentAmount: '0.01',
+            unrealizedResult: '0.01',
+            targetPercentage: '39.8766',
+            currentPercentage: '33.3333',
+            deviationPercentagePoints: '-6.5433',
+            positions: [
+              {
+                ...first!.positions[0]!,
+                name: 'Ativo C',
+                assetId: 'asset-three',
+                unrealizedResult: '0.01',
+              },
+            ],
+          },
+          {
+            ...first,
+            targetPercentage: '60.1234',
+            currentPercentage: '66.6667',
+            deviationPercentagePoints: '6.5433',
+          },
+        ],
+      }),
+    )
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Ativo C')
+    change('Meta da classe 1', '55')
+    change('Meta da classe 2', '45')
+    const charts = within(overview).getAllByRole('figure')
+    expect(charts).toHaveLength(2)
+    expect(charts[0]).toHaveAccessibleName('Alocação de Classe A')
+    expect(charts[0]).toHaveTextContent('Participação atual: 66,6667%')
+    expect(charts[0]).toHaveTextContent('Meta: 60,1234%')
+    expect(charts[0]).toHaveTextContent('Desvio da meta: +6,5433 p.p.')
+    expectAllocationBar(charts[0]!, '66.6667%', '60.1234%')
+    expect(charts[1]).toHaveAccessibleName('Alocação de Classe B')
+    expect(charts[1]).toHaveTextContent('Participação atual: 33,3333%')
+    expect(charts[1]).toHaveTextContent('Meta: 39,8766%')
+    expect(charts[1]).toHaveTextContent('Desvio da meta: -6,5433 p.p.')
+    expectAllocationBar(charts[1]!, '33.3333%', '39.8766%')
+    expect(api.snapshotRequest).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the end markers and a zero share when the portfolio total is positive', async () => {
+    const api = server([])
+    api.snapshotRequest.mockResolvedValueOnce(
+      Response.json({
+        ...roundedSnapshot,
+        classes: roundedSnapshot.classes.map((item) => ({
+          ...item,
+          targetPercentage: item.currentPercentage,
+          deviationPercentagePoints: '0.0000',
+        })),
+      }),
+    )
+    render(<SavedPortfolio />)
+    const full = await screen.findByRole('figure', {
+      name: 'Alocação de Classe A',
+    })
+    const empty = screen.getByRole('figure', { name: 'Alocação de Classe B' })
+    expectAllocationBar(full, '100%', '100%')
+    expectAllocationBar(empty, '0%', '0%')
+    expect(empty).toHaveTextContent('Desvio da meta: 0,0000 p.p.')
+  })
+
+  it('links directly to the overview and the forms that follow it', async () => {
+    server()
+    render(<SavedPortfolio />)
+    const shortcuts = await screen.findByRole('navigation', {
+      name: 'Atalhos da carteira',
+    })
+    const overview = screen.getByRole('region', { name: 'Valor por classe' })
+    expect(shortcuts).toAppearBefore(screen.getByLabelText('Nome da classe 1'))
+    expect(overview).toAppearBefore(screen.getByLabelText('Nome do ativo'))
+    expect(overview).toAppearBefore(
+      screen.getByLabelText('Tipo de movimentação'),
+    )
+    for (const [link, title] of [
+      ['Alocação', 'Valor por classe'],
+      ['Ativos', 'Cadastrar ativo'],
+      ['Movimentações', 'Registrar compra'],
+      ['Posições', 'Posições'],
+    ] as const) {
+      const heading = screen.getByRole('heading', { name: title })
+      expect(heading).toHaveAttribute('tabindex', '-1')
+      expect(
+        within(shortcuts).getByRole('link', { name: link }),
+      ).toHaveAttribute('href', `#${heading.id}`)
+    }
+    const quotes = within(shortcuts).getByRole('link', { name: 'Cotações' })
+    expect(
+      document.querySelector(quotes.getAttribute('href')!),
+    ).toContainElement(button('Adicionar cotação manual'))
+  })
+
   it('shows the server rounded class subtotal, overall total and an empty class', async () => {
     const api = server([])
     api.snapshotRequest.mockResolvedValueOnce(Response.json(roundedSnapshot))
@@ -422,6 +535,9 @@ describe('PortfolioHoldings', () => {
       name: 'Valor por classe',
     })
     await within(overview).findByText('Ativo A')
+    expect(overview).toHaveTextContent('Participação atual')
+    expect(overview).toHaveTextContent('Meta salva')
+    expect(overview).toHaveTextContent('0% a 100%')
     expect(
       within(overview).getByText(/Valor de mercado das posições:/),
     ).toHaveTextContent('R$ 0,02')
@@ -513,6 +629,12 @@ describe('PortfolioHoldings', () => {
     expect(overview).toHaveTextContent('Classe B')
     expect(overview).toHaveTextContent('R$ 0,00')
     expect(overview).toHaveTextContent('Participação atual: Indisponível')
+    expect(overview).toHaveTextContent('Meta: 60,0000%')
+    expect(overview).toHaveTextContent('Meta: 40,0000%')
+    expect(overview).toHaveTextContent(
+      /comparação indisponível.*faltam cotações/i,
+    )
+    expect(within(overview).queryByRole('figure')).not.toBeInTheDocument()
   })
 
   it('opens the existing quote form for a missing position and refreshes its class value', async () => {
@@ -606,6 +728,9 @@ describe('PortfolioHoldings', () => {
       expect(overview).toHaveTextContent('Valor da classe: R$ 50,62'),
     )
     expect(overview).not.toHaveTextContent('Avaliação incompleta')
+    expect(
+      within(overview).getByRole('figure', { name: 'Alocação de Classe A' }),
+    ).toHaveTextContent('100,0000%')
     expect(api.quoteRequest).toHaveBeenCalledOnce()
     fireEvent.click(
       screen.getByRole('button', {
@@ -828,11 +953,13 @@ describe('PortfolioHoldings', () => {
       name: 'Valor por classe',
     })
     await within(overview).findByText('Ativo A')
+    expect(within(overview).getAllByRole('figure')).toHaveLength(2)
     fireEvent.click(
       within(overview).getByRole('button', { name: 'Atualizar fotografia' }),
     )
     expect(overview).not.toHaveTextContent('Ativo A')
     expect(overview).toHaveTextContent('Atualizando valores por classe')
+    expect(within(overview).queryByRole('figure')).not.toBeInTheDocument()
     await act(async () =>
       finishRefresh(
         Response.json({
@@ -857,7 +984,32 @@ describe('PortfolioHoldings', () => {
       ),
     ).toHaveTextContent('R$ 0,00')
     expect(overview).toHaveTextContent('Participação atual: Indisponível')
+    expect(overview).toHaveTextContent('Meta: 60,0000%')
+    expect(overview).toHaveTextContent(/comparação indisponível.*total.*zero/i)
+    expect(within(overview).queryByRole('figure')).not.toBeInTheDocument()
     expect(overview).not.toHaveTextContent('Ativo A')
+  })
+
+  it('clears the comparison on refresh failure and uses the new photograph on retry', async () => {
+    const api = server([])
+    api.snapshotRequest
+      .mockResolvedValueOnce(Response.json(roundedSnapshot))
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    render(<SavedPortfolio />)
+    const overview = await screen.findByRole('region', {
+      name: 'Valor por classe',
+    })
+    await within(overview).findByText('Ativo A')
+    expect(within(overview).getAllByRole('figure')).toHaveLength(2)
+    fireEvent.click(button('Atualizar fotografia'))
+    expect(await within(overview).findByRole('alert')).toBeVisible()
+    expect(within(overview).queryByRole('figure')).not.toBeInTheDocument()
+    expect(overview).not.toHaveTextContent('R$ 0,02')
+    fireEvent.click(button('Atualizar fotografia'))
+    await within(overview).findByText(/total.*zero/i)
+    expect(overview).toHaveTextContent('Meta: 60,0000%')
+    expect(overview).not.toHaveTextContent('Ativo A')
+    expect(within(overview).queryByRole('figure')).not.toBeInTheDocument()
   })
 
   it('shows the saved estimate after refreshing and remounting', async () => {

@@ -727,6 +727,16 @@ export function SavedPortfolio({
           </button>
         </div>
       )}
+      {authenticated && savedSelection && (
+        <nav className="wallet-shortcuts" aria-label="Atalhos da carteira">
+          <strong>Atalhos de {savedSelection.name}</strong>
+          <a href="#wallet-class-title">Alocação</a>
+          <a href="#wallet-asset-title">Ativos</a>
+          <a href="#wallet-purchase-title">Movimentações</a>
+          <a href="#wallet-quote">Cotações</a>
+          <a href="#wallet-positions-title">Posições</a>
+        </nav>
+      )}
       {authenticated && (
         <div className="wallet-grid">
           <aside className="wallet-panel" aria-labelledby="wallet-list-title">
