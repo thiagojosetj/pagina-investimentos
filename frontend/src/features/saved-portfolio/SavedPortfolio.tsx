@@ -65,6 +65,8 @@ export function SavedPortfolio({
     useState<typeof quoteRequest>(null)
   const [name, setName] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [targetVersionConflict, setTargetVersionConflict] =
+    useState<WalletApiError | null>(null)
   const [operationPending, setOperationPending] = useState(true)
   const [portfolioCheckPending, setPortfolioCheckPending] = useState(false)
   const [error, setError] = useState<WalletApiError | null>(null)
@@ -75,6 +77,7 @@ export function SavedPortfolio({
   const [sessionCheckQueued, setSessionCheckQueued] = useState(false)
   const previousActive = useRef(active)
   const handledQuoteRequest = useRef<number | null>(null)
+  const pendingQuoteRequest = useRef<typeof quoteRequest>(null)
   const requestRef = useRef<AbortController | null>(null)
   const operationSettled = useRef<Promise<void> | null>(null)
   const portfolioCheck = useRef<PortfolioAccessCheck | null>(null)
@@ -89,6 +92,7 @@ export function SavedPortfolio({
     selectedId.current = portfolio?.id ?? null
     setSelected(portfolio)
     setDraft(portfolio ? createTargetDraft(portfolio) : [])
+    setTargetVersionConflict(null)
     markTargetsDirty(false)
   }
 
@@ -98,6 +102,7 @@ export function SavedPortfolio({
   }
 
   function clearPrivateState() {
+    pendingQuoteRequest.current = null
     setActiveQuoteRequest(null)
     portfolioCheck.current?.controller.abort()
     portfolioCheck.current = null
@@ -141,7 +146,7 @@ export function SavedPortfolio({
 
   function mayDiscardDraft(): boolean {
     return (
-      !dirty ||
+      !targetsDirty.current ||
       window.confirm(
         'Há metas ainda não salvas. Deseja descartar o rascunho e continuar?',
       )
@@ -203,27 +208,47 @@ export function SavedPortfolio({
     operationSettled.current = completion
   }
 
-  async function refreshSession(signal: AbortSignal) {
+  function openRequestedQuote(
+    request: NonNullable<typeof quoteRequest>,
+    values: Portfolio[],
+  ) {
+    const requested = values.find(({ id }) => id === request.portfolioId)
+    if (!requested) {
+      setError(
+        new WalletApiError(404, 'Carteira não disponível para esta sessão.'),
+      )
+      return
+    }
+    if (requested.id !== selectedId.current) {
+      if (!mayDiscardDraft()) return
+      selectPortfolio(requested)
+    }
+    setActiveQuoteRequest(request)
+  }
+
+  async function refreshSession(signal: AbortSignal, retry = false) {
     setVerifyingSession(true)
     try {
       const { session: current, portfolios: values } =
         await readConfirmedWalletAccess(signal)
       if (signal.aborted) return
       if (current.authenticated && current.walletAvailable) {
+        const request = pendingQuoteRequest.current
+        pendingQuoteRequest.current = null
+        const sameSession = sameSessionSnapshot(session, current)
+        if (!sameSession) clearPrivateState()
         const ownsSelection = values.some(
           (item) => item.id === selectedId.current,
         )
-        if (
-          !ownsSelection ||
-          !sameSessionSnapshot(session, current) ||
-          !samePortfolioIds(portfolios, values)
-        ) {
+        if (!ownsSelection || !samePortfolioIds(portfolios, values)) {
           setName('')
           setError(null)
           setNotice('')
-        }
+        } else if (sessionUncertain) setError(null)
         applyPortfolios(values, ownsSelection)
         setWalletLoaded(true)
+        if (request && (!retry || sameSession))
+          openRequestedQuote(request, values)
       } else {
         clearPrivateState()
         setLogoutFailed(false)
@@ -233,7 +258,14 @@ export function SavedPortfolio({
       setSession(current)
       setSessionUncertain(false)
     } catch (failure) {
-      if (!signal.aborted) markSessionUncertain(failure)
+      if (!signal.aborted) {
+        if (
+          failure instanceof WalletApiError &&
+          [403, 404].includes(failure.status)
+        )
+          pendingQuoteRequest.current = null
+        markSessionUncertain(failure)
+      }
       throw failure
     } finally {
       if (!signal.aborted) setVerifyingSession(false)
@@ -402,45 +434,13 @@ export function SavedPortfolio({
   useLayoutEffect(() => {
     const returning = active && !previousActive.current
     previousActive.current = active
-    if (returning && canRecheckSession) setSessionCheckQueued(true)
-  }, [active, canRecheckSession])
-
-  const openRequestedQuote = useEffectEvent(
-    (request: NonNullable<typeof quoteRequest>) => {
-      setSessionCheckQueued(false)
-      clearPrivateState()
-      setSession(null)
-      setVerifyingSession(true)
-      void operation(async (signal) => {
-        try {
-          const { session: current, portfolios: values } =
-            await readConfirmedWalletAccess(signal)
-          if (signal.aborted) return
-          setSession(current)
-          if (!current.authenticated || !current.walletAvailable) return
-          setPortfolios(values)
-          setWalletLoaded(true)
-          const requested = values.find(({ id }) => id === request.portfolioId)
-          selectPortfolio(requested ?? null)
-          if (!requested)
-            throw new WalletApiError(
-              404,
-              'Carteira não disponível para esta sessão.',
-            )
-          setActiveQuoteRequest(request)
-        } finally {
-          if (!signal.aborted) setVerifyingSession(false)
-        }
-      })
-    },
-  )
-
-  useEffect(() => {
-    if (!active || !quoteRequest) return
-    if (handledQuoteRequest.current === quoteRequest.version) return
-    handledQuoteRequest.current = quoteRequest.version
-    openRequestedQuote(quoteRequest)
-  }, [active, quoteRequest])
+    const newQuoteRequest =
+      quoteRequest && handledQuoteRequest.current !== quoteRequest.version
+    if (!active || !quoteRequest || newQuoteRequest)
+      pendingQuoteRequest.current = null
+    if ((returning && canRecheckSession) || (active && newQuoteRequest))
+      setSessionCheckQueued(true)
+  }, [active, canRecheckSession, quoteRequest])
 
   useEffect(() => {
     if (!active || !canRecheckSession) return
@@ -452,16 +452,28 @@ export function SavedPortfolio({
       document.removeEventListener('visibilitychange', checkOnVisibility)
   }, [active, canRecheckSession])
 
-  const recheckSession = useEffectEvent(() => {
-    setSessionCheckQueued(false)
-    if (canRecheckSession) void operation(refreshSession, true)
-  })
+  const recheckSession = useEffectEvent(
+    (request?: NonNullable<typeof quoteRequest>) => {
+      setSessionCheckQueued(false)
+      if (request) {
+        pendingQuoteRequest.current = request
+        setActiveQuoteRequest(null)
+        void operation(refreshSession)
+      } else if (canRecheckSession)
+        void operation((signal) => refreshSession(signal, true), true)
+    },
+  )
 
   useEffect(() => {
     if (!active || !sessionCheckQueued || pending) return
+    if (quoteRequest && handledQuoteRequest.current !== quoteRequest.version) {
+      handledQuoteRequest.current = quoteRequest.version
+      recheckSession(quoteRequest)
+      return
+    }
     const scheduled = window.setTimeout(() => recheckSession(), 0)
     return () => window.clearTimeout(scheduled)
-  }, [active, sessionCheckQueued, pending])
+  }, [active, sessionCheckQueued, pending, quoteRequest])
 
   useLayoutEffect(() => {
     const key = pendingFocusTargetKey.current
@@ -501,9 +513,44 @@ export function SavedPortfolio({
     setError(null)
   }
 
-  const validationError = draft.length > 0 ? validateTargets(draft) : null
-  const targetVersionConflict =
-    error?.status === 409 && error.code !== 'allocation-class-in-use'
+  async function saveTargetDraft(signal: AbortSignal) {
+    if (!selected) return
+    let saved: Portfolio
+    try {
+      saved = await saveTargets(
+        selected.id,
+        targetsRequest(selected, draft),
+        signal,
+      )
+    } catch (failure) {
+      if (
+        !(failure instanceof WalletApiError) ||
+        failure.status !== 409 ||
+        failure.code
+      )
+        throw failure
+      if (!signal.aborted && selectedId.current === selected.id)
+        setTargetVersionConflict(failure)
+      return
+    }
+    if (signal.aborted || selectedId.current !== selected.id) return
+    setPortfolios((current) =>
+      current.map((portfolio) =>
+        portfolio.id === saved.id ? saved : portfolio,
+      ),
+    )
+    selectPortfolio(saved)
+    setNotice(
+      'Metas salvas. Elas estarão disponíveis ao abrir a carteira novamente.',
+    )
+  }
+
+  const validationError =
+    (selected ? validateTargets(draft) : null) ??
+    (targetVersionConflict
+      ? 'Recarregue a versão mais recente das metas antes de salvar.'
+      : null)
+  const canSaveTargets = dirty && !pending && !validationError
   const sessionVisible =
     canRecheckSession &&
     walletLoaded &&
@@ -511,6 +558,7 @@ export function SavedPortfolio({
     !verifyingSession &&
     !sessionUncertain
   const authenticated = sessionVisible && walletLoaded
+  const visibleError = error ?? (sessionVisible ? targetVersionConflict : null)
   const savedSelection =
     portfolios.find(({ id }) => id === selected?.id) ?? selected
 
@@ -543,9 +591,9 @@ export function SavedPortfolio({
             : 'Aguarde, carregando sua carteira…'}
         </p>
       )}
-      {error && (
+      {visibleError && (
         <div className="wallet-error" role="alert">
-          <p>{error.message}</p>
+          <p>{visibleError.message}</p>
           {session?.authenticated && !walletLoaded && !sessionUncertain && (
             <button type="button" disabled={pending} onClick={logout}>
               Sair
@@ -556,14 +604,16 @@ export function SavedPortfolio({
           )}
           {!logoutFailed &&
             (sessionUncertain ||
-              error.status === 403 ||
-              error.status === 404 ||
-              error.status === 0 ||
-              error.status >= 500) && (
+              visibleError.status === 403 ||
+              visibleError.status === 404 ||
+              visibleError.status === 0 ||
+              visibleError.status >= 500) && (
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => void operation(refreshSession)}
+                onClick={() =>
+                  void operation((signal) => refreshSession(signal, true))
+                }
               >
                 Verificar sessão e tentar novamente
               </button>
@@ -778,25 +828,7 @@ export function SavedPortfolio({
                 className="wallet-targets"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  if (pending || validationError || !dirty) return
-                  void operation(async (signal) => {
-                    const saved = await saveTargets(
-                      selected.id,
-                      targetsRequest(selected, draft),
-                      signal,
-                    )
-                    if (signal.aborted) return
-                    if (selectedId.current !== selected.id) return
-                    setPortfolios((current) =>
-                      current.map((portfolio) =>
-                        portfolio.id === saved.id ? saved : portfolio,
-                      ),
-                    )
-                    selectPortfolio(saved)
-                    setNotice(
-                      'Metas salvas. Elas estarão disponíveis ao abrir a carteira novamente.',
-                    )
-                  })
+                  if (canSaveTargets) void operation(saveTargetDraft)
                 }}
               >
                 <p className="wallet-hint">
@@ -878,12 +910,7 @@ export function SavedPortfolio({
                     className="wallet-primary"
                     type="submit"
                     aria-describedby="wallet-target-validation"
-                    disabled={
-                      pending ||
-                      !!validationError ||
-                      !dirty ||
-                      targetVersionConflict
-                    }
+                    disabled={!canSaveTargets}
                   >
                     Salvar metas
                   </button>

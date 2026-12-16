@@ -64,12 +64,17 @@ function server(
   authenticated = false,
   positions: PortfolioPosition[] = [],
 ) {
-  const state = { portfolios: initial, authenticated, saveStatus: 200 }
+  const state = {
+    portfolios: initial,
+    authenticated,
+    displayName: 'Usuário fictício',
+    saveStatus: 200,
+  }
   const fetchMock = vi.fn(async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/session')
       return json({
         authenticated: state.authenticated,
-        displayName: state.authenticated ? 'Usuário fictício' : undefined,
+        displayName: state.authenticated ? state.displayName : undefined,
         loginMode: 'local',
         walletAvailable: true,
       })
@@ -149,6 +154,23 @@ async function changeTargets(user: ReturnType<typeof userEvent.setup>) {
   const second = screen.getByLabelText('Meta da classe 2')
   await user.clear(second)
   await user.type(second, '26')
+}
+
+function requestQuote(
+  mounted: ReturnType<typeof render>,
+  portfolioId: string,
+  version = 1,
+) {
+  mounted.rerender(<SavedPortfolio active={false} />)
+  mounted.rerender(
+    <SavedPortfolio
+      quoteRequest={{
+        version,
+        portfolioId,
+        assetId: syntheticPosition.assetId,
+      }}
+    />,
+  )
 }
 
 afterEach(() => {
@@ -259,6 +281,284 @@ describe('SavedPortfolio', () => {
       screen.queryByLabelText('Preço da cotação (R$)'),
     ).not.toBeInTheDocument()
   })
+
+  it('preserves unsaved targets on a quote shortcut until switching portfolios is confirmed', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+    server([first, second], true, [syntheticPosition])
+    const confirm = vi.fn().mockReturnValue(false)
+    vi.stubGlobal('confirm', confirm)
+    const mounted = render(<SavedPortfolio />)
+    await changeTargets(userEvent.setup())
+
+    requestQuote(mounted, first.id)
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('39')
+    expect(confirm).not.toHaveBeenCalled()
+
+    requestQuote(mounted, second.id, 2)
+    expect(await screen.findByLabelText('Meta da classe 1')).toHaveValue('39')
+    expect(
+      screen.getByRole('button', { name: /Carteira fictícia/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    expect(confirm).toHaveBeenCalledOnce()
+
+    confirm.mockReturnValue(true)
+    requestQuote(mounted, second.id, 3)
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(
+      screen.getByRole('button', { name: /Outra carteira/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('40,0000')
+  })
+
+  it('keeps drafts hidden until a failed quote shortcut recheck recovers', async () => {
+    const first = examplePortfolio()
+    const { fetchMock } = server([first], true, [syntheticPosition])
+    const mounted = render(<SavedPortfolio />)
+    await draftPurchase()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Adicionar cotação manual' }),
+    )
+    fireEvent.change(screen.getByLabelText('Ativo da cotação'), {
+      target: { value: syntheticPosition.assetId },
+    })
+    fireEvent.change(screen.getByLabelText('Preço da cotação (R$)'), {
+      target: { value: '21,35' },
+    })
+    const original = fetchMock.getMockImplementation()!
+    let listReads = 0
+    let finishCheck!: (value: Response) => void
+    fetchMock.mockImplementation((path, options) => {
+      if (path === '/api/v1/portfolios' && ++listReads === 2)
+        return new Promise<Response>((resolve) => {
+          finishCheck = resolve
+        })
+      return original(path, options)
+    })
+
+    requestQuote(mounted, first.id)
+    await waitFor(() => expect(finishCheck).toBeDefined())
+    expect(screen.queryByLabelText('Quantidade')).not.toBeInTheDocument()
+    expect(screen.queryByText('Usuário fictício')).not.toBeInTheDocument()
+    await act(async () => finishCheck(json({}, 503)))
+    await screen.findByRole('alert')
+    expect(screen.queryByLabelText('Quantidade')).not.toBeInTheDocument()
+    expect(screen.queryByText('Usuário fictício')).not.toBeInTheDocument()
+    fireEvent.click(checkSessionButton())
+    expect(await screen.findByLabelText('Quantidade')).toHaveValue('3')
+    const price = await screen.findByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    expect(price).toHaveValue('21,35')
+  })
+
+  it('opens the requested second portfolio after explicitly retrying a failed quote shortcut', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+    const { fetchMock } = server([first, second], true, [syntheticPosition])
+    const mounted = render(<SavedPortfolio />)
+    await draftPurchase()
+    fetchMock.mockResolvedValueOnce(json({}, 503))
+    requestQuote(mounted, second.id)
+    await screen.findByRole('alert')
+    fireEvent.click(checkSessionButton())
+
+    expect(
+      await screen.findByRole('button', { name: /Outra carteira/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByLabelText('Ativo da cotação')).toHaveValue(
+      syntheticPosition.assetId,
+    )
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Quantidade')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: /Carteira fictícia/ }))
+    expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+    expect(
+      fetchMock.mock.calls.some(([, options]) => options?.method === 'POST'),
+    ).toBe(false)
+  })
+
+  it.each(['success', 'another 503', 'identity change'])(
+    'rechecks a pending quote shortcut when the browser tab becomes visible after a 503 (%s)',
+    async (outcome) => {
+      const first = examplePortfolio()
+      const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+      const { state, fetchMock } = server([first, second], true, [
+        syntheticPosition,
+      ])
+      const mounted = render(<SavedPortfolio />)
+      await draftPurchase()
+      const original = fetchMock.getMockImplementation()!
+      let listReads = 0
+      fetchMock.mockImplementation(async (path, options) => {
+        if (path === '/api/v1/portfolios') {
+          listReads++
+          if (listReads === 2 || (listReads === 4 && outcome === 'another 503'))
+            return json({}, 503)
+        }
+        return original(path, options)
+      })
+      requestQuote(mounted, second.id)
+      await screen.findByRole('alert')
+      const visibility = vi.spyOn(document, 'visibilityState', 'get')
+      visibility.mockReturnValue('hidden')
+      fireEvent(document, new Event('visibilitychange'))
+      if (outcome === 'identity change') state.displayName = 'Outro titular'
+      visibility.mockReturnValue('visible')
+      fireEvent(document, new Event('visibilitychange'))
+      if (outcome === 'another 503') {
+        await waitFor(() => expect(listReads).toBe(4))
+        await waitFor(() => expect(checkSessionButton()).toBeEnabled())
+        fireEvent.click(checkSessionButton())
+      }
+      const destination = await screen.findByRole('button', {
+        name: /Outra carteira/,
+      })
+      if (outcome === 'identity change') {
+        expect(destination).toHaveAttribute('aria-pressed', 'false')
+        expect(screen.getByLabelText('Quantidade')).toHaveValue('')
+        expect(
+          screen.queryByLabelText('Preço da cotação (R$)'),
+        ).not.toBeInTheDocument()
+      } else {
+        expect(destination).toHaveAttribute('aria-pressed', 'true')
+        expect(await screen.findByLabelText('Ativo da cotação')).toHaveValue(
+          syntheticPosition.assetId,
+        )
+        expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+      }
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(
+        fetchMock.mock.calls.some(([, options]) => options?.method === 'POST'),
+      ).toBe(false)
+    },
+  )
+
+  it.each([
+    'logout',
+    'identity change',
+    'unavailable portfolio',
+    'cancelled request',
+  ])('discards a failed quote shortcut after %s', async (outcome) => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+    const { state, fetchMock } = server([first, second], true, [
+      syntheticPosition,
+    ])
+    const mounted = render(<SavedPortfolio />)
+    await draftPurchase()
+    fetchMock.mockResolvedValueOnce(json({}, 503))
+    requestQuote(mounted, second.id)
+    await screen.findByRole('alert')
+    if (outcome === 'logout') state.authenticated = false
+    if (outcome === 'identity change') state.displayName = 'Outro titular'
+    if (outcome === 'unavailable portfolio') state.portfolios = [first]
+    if (outcome === 'cancelled request') mounted.rerender(<SavedPortfolio />)
+    fireEvent.click(checkSessionButton())
+
+    if (outcome === 'logout') {
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: 'Entrar com usuário fictício',
+        }),
+      )
+    }
+    if (outcome === 'unavailable portfolio') {
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Carteira não disponível',
+      )
+      state.portfolios = [first, second]
+      fireEvent.click(checkSessionButton())
+    }
+    await screen.findByRole('heading', { name: syntheticPosition.name })
+    expect(
+      screen.getByRole('button', { name: /Carteira fictícia/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('clears a failed quote shortcut warning after tab recovery without reopening the cancelled destination', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+    const { fetchMock } = server([first, second], true, [syntheticPosition])
+    const mounted = render(<SavedPortfolio />)
+    await draftPurchase()
+    fetchMock.mockResolvedValueOnce(json({}, 503))
+    requestQuote(mounted, second.id)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Tente novamente/,
+    )
+
+    const previous = {
+      version: 1,
+      portfolioId: second.id,
+      assetId: syntheticPosition.assetId,
+    }
+    mounted.rerender(<SavedPortfolio active={false} quoteRequest={previous} />)
+    mounted.rerender(<SavedPortfolio quoteRequest={previous} />)
+    await screen.findByRole('heading', { name: syntheticPosition.name })
+    expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: 'Verificar sessão e tentar novamente',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not switch portfolios if a quote shortcut is withdrawn during verification', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+    const { fetchMock } = server([first, second], true, [syntheticPosition])
+    const mounted = render(<SavedPortfolio />)
+    await draftPurchase()
+    const original = fetchMock.getMockImplementation()!
+    let finish!: () => void
+    fetchMock.mockImplementationOnce(
+      (path, options) =>
+        new Promise<Response>((resolve) => {
+          finish = () => void original(path, options).then(resolve)
+        }),
+    )
+    requestQuote(mounted, second.id)
+    mounted.rerender(<SavedPortfolio />)
+    await act(async () => finish())
+
+    expect(await screen.findByLabelText('Quantidade')).toHaveValue('3')
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+  })
+
+  it.each(['identity', 'portfolio ID'])(
+    'drops private drafts when the quote shortcut confirms a different %s',
+    async (change) => {
+      const first = examplePortfolio()
+      const { state } = server([first], true, [syntheticPosition])
+      const mounted = render(<SavedPortfolio />)
+      await draftPurchase()
+      fireEvent.change(screen.getByLabelText('Nome da classe 1'), {
+        target: { value: 'Meta não salva' },
+      })
+      if (change === 'identity') state.displayName = 'Outro titular'
+      else state.portfolios = [{ ...first, id: 'another-wallet' }]
+
+      requestQuote(mounted, state.portfolios[0]!.id)
+      expect(
+        await screen.findByLabelText('Preço da cotação (R$)'),
+      ).toHaveFocus()
+      expect(screen.getByLabelText('Quantidade')).toHaveValue('')
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveValue('Ações')
+    },
+  )
 
   it('hides previous portfolio data if the quote request loses its session', async () => {
     const { state } = server([examplePortfolio()], true)
@@ -780,17 +1080,59 @@ describe('SavedPortfolio', () => {
     ).toBeInTheDocument()
   }, 10000)
 
+  it('requires at least one class before announcing a complete allocation', async () => {
+    server([{ ...examplePortfolio(), targets: [] }], true)
+    render(<SavedPortfolio />)
+    const save = await screen.findByRole('button', { name: 'Salvar metas' })
+    expect(save).toBeDisabled()
+    expect(
+      screen.getByRole('status', { name: 'Validação das metas' }),
+    ).not.toHaveTextContent('100%')
+    expect(save).toHaveAccessibleDescription(/entre 1 e 20 classes/)
+  })
+
   it('preserves the draft after a conflict and reloads only on an explicit action', async () => {
     const user = userEvent.setup()
-    const { state } = server([examplePortfolio()], true)
+    const first = examplePortfolio()
+    const { state, fetchMock } = server([first], true, [syntheticPosition])
     state.saveStatus = 409
-    render(<SavedPortfolio />)
+    const mounted = render(<SavedPortfolio />)
     await changeTargets(user)
     await user.click(screen.getByRole('button', { name: 'Salvar metas' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('outra sessão')
     expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('39')
     expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+    state.portfolios = [{ ...first, version: 1 }]
+    mounted.rerender(<SavedPortfolio active={false} />)
+    mounted.rerender(<SavedPortfolio />)
+    expect(await screen.findByLabelText('Meta da classe 1')).toHaveValue('39')
+    expect(screen.getByRole('alert')).toHaveTextContent('outra sessão')
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+
+    requestQuote(mounted, first.id)
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('39')
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('outra sessão')
+    expect(
+      screen.getByRole('status', { name: 'Validação das metas' }),
+    ).not.toHaveTextContent(/pronta para salvar/)
+
+    fetchMock.mockResolvedValueOnce(json({}, 503))
+    requestQuote(mounted, first.id, 2)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Tente novamente/,
+    )
+    expect(screen.queryByText(/outra sessão/)).not.toBeInTheDocument()
+    await user.click(checkSessionButton())
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('39')
+    expect(screen.getByRole('alert')).toHaveTextContent('outra sessão')
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Nome da classe 1'), ' locais')
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('outra sessão')
     await user.click(
       screen.getByRole('button', { name: 'Descartar rascunho e recarregar' }),
     )
@@ -801,6 +1143,72 @@ describe('SavedPortfolio', () => {
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('40,0000')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each(['portfolio', 'identity'])(
+    'drops a target conflict when the quote shortcut changes the %s',
+    async (change) => {
+      const first = examplePortfolio()
+      const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+      const { state } = server([first, second], true, [syntheticPosition])
+      state.saveStatus = 409
+      vi.stubGlobal('confirm', () => true)
+      const mounted = render(<SavedPortfolio />)
+      const user = userEvent.setup()
+      await changeTargets(user)
+      await user.click(screen.getByRole('button', { name: 'Salvar metas' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('outra sessão')
+
+      if (change === 'identity') state.displayName = 'Outro titular'
+      requestQuote(mounted, change === 'portfolio' ? second.id : first.id)
+      await screen.findByLabelText('Preço da cotação (R$)')
+      expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('40,0000')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await changeTargets(user)
+      expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeEnabled()
+    },
+  )
+
+  it('reports a failed reload without unlocking the stale target draft', async () => {
+    const { state, fetchMock } = server([examplePortfolio()], true)
+    state.saveStatus = 409
+    render(<SavedPortfolio />)
+    await changeTargets(userEvent.setup())
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar metas' }))
+    await screen.findByText(/outra sessão/)
+    fetchMock.mockResolvedValueOnce(json({}, 503))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Descartar rascunho e recarregar' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tente novamente',
+    )
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+    fireEvent.click(checkSessionButton())
+    expect(await screen.findByLabelText('Meta da classe 1')).toHaveValue('39')
+    expect(screen.getByRole('alert')).toHaveTextContent('outra sessão')
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeDisabled()
+  })
+
+  it('allows correcting a class in use without treating its 409 as a target version conflict', async () => {
+    const { fetchMock } = server([examplePortfolio()], true)
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (path, options) =>
+      path.endsWith('/targets')
+        ? json({ code: 'allocation-class-in-use' }, 409)
+        : original(path, options),
+    )
+    render(<SavedPortfolio />)
+    await changeTargets(userEvent.setup())
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar metas' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /classes que possuem ativos/,
+    )
+    fireEvent.change(screen.getByLabelText('Nome da classe 1'), {
+      target: { value: 'Classe corrigida' },
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeEnabled()
   })
 
   it('handles session expiration and clears private data before a new login', async () => {

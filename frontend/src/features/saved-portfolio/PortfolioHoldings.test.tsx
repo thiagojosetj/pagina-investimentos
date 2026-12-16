@@ -303,6 +303,27 @@ async function fillPurchase() {
   change('Taxa (R$)', '2,00')
 }
 
+function requestQuote(
+  mounted: ReturnType<typeof render>,
+  requestedAsset: string,
+) {
+  mounted.rerender(<SavedPortfolio active={false} />)
+  mounted.rerender(
+    <SavedPortfolio
+      quoteRequest={{ version: 1, portfolioId, assetId: requestedAsset }}
+    />,
+  )
+}
+
+function expectSameRetry(calls: [RequestInit][]) {
+  expect(calls).toHaveLength(2)
+  const [[first], [retry]] = calls
+  const key = new Headers(first.headers).get('Idempotency-Key')
+  expect(key).toBeTruthy()
+  expect(new Headers(retry.headers).get('Idempotency-Key')).toBe(key)
+  expect(retry.body).toBe(first.body)
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -896,6 +917,83 @@ describe('PortfolioHoldings', () => {
     ).toBeEnabled()
   })
 
+  it('restores an unfinished purchase when the simulator requests a missing quote', async () => {
+    const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+    server([position, other])
+    const mounted = render(<SavedPortfolio />)
+    await fillPurchase()
+    change('Nome do ativo', 'Ativo em edição')
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', other.assetId)
+    change('Preço da cotação (R$)', '99,50')
+    change('Data e hora da cotação com fuso', quotedAt)
+
+    requestQuote(mounted, assetId)
+    expect(screen.queryByLabelText('Quantidade')).not.toBeInTheDocument()
+    expect(await screen.findByLabelText('Ativo da cotação')).toHaveValue(
+      assetId,
+    )
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue('')
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toHaveValue('')
+    expect(screen.getByLabelText('Ativo da compra')).toHaveValue(assetId)
+    expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+    expect(screen.getByLabelText('Data da compra')).toHaveValue(tradeDate)
+    expect(screen.getByLabelText('Preço unitário (R$)')).toHaveValue('20,00')
+    expect(screen.getByLabelText('Taxa (R$)')).toHaveValue('2,00')
+    expect(screen.getByLabelText('Nome do ativo')).toHaveValue(
+      'Ativo em edição',
+    )
+  })
+
+  it('keeps the original purchase retry after returning through the quote shortcut', async () => {
+    const api = server()
+    api.purchaseRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    const mounted = render(<SavedPortfolio />)
+    await fillPurchase()
+    fireEvent.click(button('Registrar compra'))
+    await screen.findByText(/Resultado incerto/)
+
+    requestQuote(mounted, assetId)
+    await screen.findByLabelText('Preço da cotação (R$)')
+    expect(screen.getByLabelText('Quantidade')).toBeDisabled()
+    fireEvent.click(button('Registrar compra'))
+    expect(await screen.findByText(/Compra registrada/)).toBeVisible()
+    expectSameRetry(api.purchaseRequest.mock.calls)
+  })
+
+  it('keeps an uncertain quote locked to its asset when the simulator requests another one', async () => {
+    const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+    const api = server([position, other])
+    api.quoteRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    const mounted = render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/confirmar a cotação/i)
+
+    requestQuote(mounted, other.assetId)
+    await screen.findByRole('heading', { name: /Outro ativo/ })
+    expect(await screen.findByLabelText('Ativo da cotação')).toHaveValue(
+      assetId,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /cotação pendente/i,
+    )
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toBeDisabled()
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue(
+      '10,12345678',
+    )
+    fireEvent.click(button('Tentar registrar cotação novamente'))
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    expectSameRetry(api.quoteRequest.mock.calls)
+  })
+
   it('locks an uncertain quote and retries the same facts and key after a network failure', async () => {
     const api = server()
     api.quoteRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
@@ -910,13 +1008,7 @@ describe('PortfolioHoldings', () => {
     expect(screen.getByLabelText('Preço da cotação (R$)')).toBeDisabled()
     fireEvent.click(button('Tentar registrar cotação novamente'))
     expect(await screen.findByText('Cotação registrada.')).toBeVisible()
-    const [first, second] = api.quoteRequest.mock.calls.map(
-      ([request]) => request,
-    )
-    expect(second?.body).toBe(first?.body)
-    const key = new Headers(first?.headers).get('Idempotency-Key')
-    expect(key).toBeTruthy()
-    expect(new Headers(second?.headers).get('Idempotency-Key')).toBe(key)
+    expectSameRetry(api.quoteRequest.mock.calls)
   })
   it.each([
     ['availableQuantity', /ultrapassa a quantidade disponível/],
