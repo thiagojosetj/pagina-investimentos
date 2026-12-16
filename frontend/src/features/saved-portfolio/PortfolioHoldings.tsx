@@ -81,6 +81,57 @@ function deviationLabel(value: string) {
   return `${value.startsWith('-') || value === '0.0000' ? '' : '+'}${decimalLabel(value)}`
 }
 
+function ClassAllocation({
+  item,
+  available,
+}: {
+  item: PortfolioSimulationSnapshot['classes'][number]
+  available: boolean
+}) {
+  const current = available ? item.currentPercentage : null
+  const deviation = available ? item.deviationPercentagePoints : null
+  const values = (
+    <div className="wallet-allocation-values">
+      <span>
+        Participação atual:{' '}
+        <strong>
+          {current === null ? 'Indisponível' : `${decimalLabel(current)}%`}
+        </strong>
+      </span>
+      <span>
+        Meta: <strong>{decimalLabel(item.targetPercentage)}%</strong>
+      </span>
+      <span>
+        Desvio da meta:{' '}
+        <strong>
+          {deviation === null
+            ? 'Indisponível'
+            : `${deviationLabel(deviation)} p.p.`}
+        </strong>
+      </span>
+    </div>
+  )
+  if (current === null || deviation === null) return values
+  return (
+    <figure
+      className="wallet-allocation"
+      aria-label={`Alocação de ${item.name}`}
+    >
+      <div className="wallet-allocation-track" aria-hidden="true">
+        <span
+          className="wallet-allocation-fill"
+          style={{ width: `${current}%` }}
+        />
+        <span
+          className="wallet-allocation-marker"
+          style={{ left: `${item.targetPercentage}%` }}
+        />
+      </div>
+      <figcaption>{values}</figcaption>
+    </figure>
+  )
+}
+
 function quoteTimeLabel(quotedAt: string) {
   const [date, time] = quotedAt.split('T')
   return `${date!.split('-').reverse().join('/')} ${time!.slice(0, -1)} UTC`
@@ -143,6 +194,8 @@ export function PortfolioHoldings({
   const loading = current?.loading ?? true
   const currentClassSnapshot =
     classSnapshot?.portfolioId === portfolioId ? classSnapshot : null
+  const snapshot = currentClassSnapshot?.value
+  const hasPositiveTotal = /[1-9]/.test(snapshot?.totalAmount ?? '')
   const classNames = new Map(targets.map(({ id, name }) => [id, name]))
   const labelCounts = new Map<string, number>()
   const positionDetails = positions.map((position) => {
@@ -556,8 +609,197 @@ export function PortfolioHoldings({
       className="wallet-panel wallet-holdings"
       aria-labelledby="wallet-holdings-title"
     >
-      <p className="eyebrow">03 / Registrar</p>
+      <p className="eyebrow">03 / Acompanhar e registrar</p>
       <h2 id="wallet-holdings-title">Ativos, movimentações e posições</h2>
+      <section
+        className="wallet-class-overview"
+        aria-labelledby="wallet-class-title"
+      >
+        <div className="wallet-positions-header">
+          <h3 id="wallet-class-title" tabIndex={-1}>
+            Valor por classe
+          </h3>
+          <a href="#wallet-asset-title">Ir aos lançamentos</a>
+          <button
+            type="button"
+            disabled={pending || currentClassSnapshot?.loading}
+            onClick={loadClassSnapshot}
+          >
+            Atualizar fotografia
+          </button>
+        </div>
+        {currentClassSnapshot?.loading && (
+          <p role="status" className="wallet-notice">
+            Atualizando valores por classe…
+          </p>
+        )}
+        {currentClassSnapshot?.error && (
+          <p role="alert" className="wallet-error">
+            Valores por classe. {currentClassSnapshot.error.message}
+          </p>
+        )}
+        {snapshot && (
+          <>
+            <p className="wallet-hint">
+              Fotografia de {snapshot.portfolioName} em{' '}
+              <time dateTime={snapshot.capturedAt}>
+                {quoteTimeLabel(snapshot.capturedAt)}
+              </time>
+              . Fonte manual. As cotações podem estar defasadas.
+            </p>
+            <div className="wallet-class-totals">
+              <p>
+                Valor de mercado das posições:{' '}
+                <strong>
+                  {snapshot.totalAmount === null
+                    ? 'Avaliação incompleta'
+                    : `R$ ${decimalLabel(snapshot.totalAmount)}`}
+                </strong>
+              </p>
+              <p>
+                Resultado não realizado estimado das posições:{' '}
+                <strong>
+                  {snapshot.totalUnrealizedResult === null
+                    ? 'Avaliação incompleta'
+                    : `R$ ${decimalLabel(snapshot.totalUnrealizedResult)}`}
+                </strong>
+              </p>
+            </div>
+            <p className="wallet-hint">
+              Estimativa para estudo, sem impostos, proventos ou custos de venda
+              futuros. Não representa resultado fiscal.
+            </p>
+            {snapshot.classes.length === 0 ? (
+              <p className="wallet-empty">
+                Defina classes e metas nesta carteira.
+              </p>
+            ) : (
+              <>
+                {hasPositiveTotal ? (
+                  <p className="wallet-allocation-legend">
+                    <span>Participação atual</span>
+                    <span>Meta salva</span>
+                    Escala de 0% a 100%
+                  </p>
+                ) : (
+                  <p className="wallet-allocation-note">
+                    {snapshot.totalAmount === null
+                      ? 'Comparação indisponível porque faltam cotações. Confira as posições abaixo.'
+                      : 'Comparação indisponível porque o valor total das posições é zero.'}
+                  </p>
+                )}
+                <ul className="wallet-class-list">
+                  {snapshot.classes
+                    .toSorted(
+                      (first, second) =>
+                        first.displayOrder - second.displayOrder,
+                    )
+                    .map((item) => (
+                      <li key={item.classId}>
+                        <h4>{item.name}</h4>
+                        <ClassAllocation
+                          item={item}
+                          available={hasPositiveTotal}
+                        />
+                        <div className="wallet-class-amounts">
+                          <p>
+                            Valor da classe:{' '}
+                            <strong>
+                              {item.currentAmount === null
+                                ? 'Avaliação incompleta'
+                                : `R$ ${decimalLabel(item.currentAmount)}`}
+                            </strong>
+                          </p>
+                          <p>
+                            Resultado não realizado estimado:{' '}
+                            <strong>
+                              {item.unrealizedResult === null
+                                ? 'Avaliação incompleta'
+                                : `R$ ${decimalLabel(item.unrealizedResult)}`}
+                            </strong>
+                          </p>
+                        </div>
+                        {item.positions.length === 0 ? (
+                          <p className="wallet-empty">
+                            Nenhuma posição nesta classe.
+                          </p>
+                        ) : (
+                          <ul className="wallet-class-positions">
+                            {item.positions.map((position) => (
+                              <li key={position.assetId}>
+                                <span>
+                                  {position.name}
+                                  {position.code ? ` · ${position.code}` : ''}
+                                </span>
+                                <span>
+                                  {position.marketValue === null
+                                    ? 'Sem cotação para esta posição'
+                                    : `R$ ${decimalLabel(position.marketValue)}`}
+                                </span>
+                                <small>
+                                  Resultado estimado:{' '}
+                                  {position.unrealizedResult === null
+                                    ? 'Indisponível sem cotação'
+                                    : `R$ ${decimalLabel(position.unrealizedResult)}`}
+                                </small>
+                                {position.quotedAt && (
+                                  <small>
+                                    Fonte: {position.source} · Cotação de{' '}
+                                    <time dateTime={position.quotedAt}>
+                                      {quoteTimeLabel(position.quotedAt)}
+                                    </time>
+                                    {' · Possível defasagem.'}
+                                  </small>
+                                )}
+                                {(position.missingQuote ||
+                                  (position.quotedAt !== null &&
+                                    /[1-9]/.test(position.quantity))) && (
+                                  <>
+                                    {position.missingQuote && (
+                                      <small className="wallet-error">
+                                        Lance uma cotação para {position.name}{' '}
+                                        antes de usar esta avaliação.
+                                      </small>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        formsDisabled ||
+                                        quote.outcomeUncertain ||
+                                        loading ||
+                                        Boolean(current?.error) ||
+                                        !positions.some(
+                                          ({ assetId }) =>
+                                            assetId === position.assetId,
+                                        )
+                                      }
+                                      onClick={() =>
+                                        openQuoteFor(position.assetId)
+                                      }
+                                    >
+                                      {quoteActionLabel(
+                                        position.assetId,
+                                        position.name,
+                                        position.code,
+                                        item.name,
+                                        position.missingQuote,
+                                      )}
+                                    </button>
+                                  </>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </section>
+
       <div className="wallet-holdings-forms">
         <form
           aria-labelledby="wallet-asset-title"
@@ -566,7 +808,9 @@ export function PortfolioHoldings({
             if (!asset.outcomeUncertain) submitAsset()
           }}
         >
-          <h3 id="wallet-asset-title">Cadastrar ativo</h3>
+          <h3 id="wallet-asset-title" tabIndex={-1}>
+            Cadastrar ativo
+          </h3>
           <fieldset disabled={formsDisabled || targets.length === 0}>
             <label>
               Nome do ativo
@@ -685,7 +929,7 @@ export function PortfolioHoldings({
             })
           }}
         >
-          <h3 id="wallet-purchase-title">
+          <h3 id="wallet-purchase-title" tabIndex={-1}>
             {movementType === 'purchase'
               ? 'Registrar compra'
               : 'Registrar venda'}
@@ -809,7 +1053,7 @@ export function PortfolioHoldings({
         </form>
       </div>
 
-      <div className="wallet-quote">
+      <div className="wallet-quote" id="wallet-quote" tabIndex={-1}>
         <button
           type="button"
           aria-expanded={quoteFormOpen}
@@ -910,184 +1154,11 @@ export function PortfolioHoldings({
         )}
       </div>
 
-      <section
-        className="wallet-class-overview"
-        aria-labelledby="wallet-class-title"
-      >
-        <div className="wallet-positions-header">
-          <h3 id="wallet-class-title">Valor por classe</h3>
-          <button
-            type="button"
-            disabled={pending || currentClassSnapshot?.loading}
-            onClick={loadClassSnapshot}
-          >
-            Atualizar fotografia
-          </button>
-        </div>
-        {currentClassSnapshot?.loading && (
-          <p role="status" className="wallet-notice">
-            Atualizando valores por classe…
-          </p>
-        )}
-        {currentClassSnapshot?.error && (
-          <p role="alert" className="wallet-error">
-            Valores por classe. {currentClassSnapshot.error.message}
-          </p>
-        )}
-        {currentClassSnapshot?.value && (
-          <>
-            <p className="wallet-hint">
-              Fotografia de{' '}
-              <time dateTime={currentClassSnapshot.value.capturedAt}>
-                {quoteTimeLabel(currentClassSnapshot.value.capturedAt)}
-              </time>
-              . Fonte manual; cotações podem estar defasadas.
-            </p>
-            <p className="wallet-class-total">
-              Valor de mercado das posições:{' '}
-              <strong>
-                {currentClassSnapshot.value.totalAmount === null
-                  ? 'Avaliação incompleta'
-                  : `R$ ${decimalLabel(currentClassSnapshot.value.totalAmount)}`}
-              </strong>
-            </p>
-            <p className="wallet-class-total">
-              Resultado não realizado estimado das posições:{' '}
-              <strong>
-                {currentClassSnapshot.value.totalUnrealizedResult === null
-                  ? 'Avaliação incompleta'
-                  : `R$ ${decimalLabel(currentClassSnapshot.value.totalUnrealizedResult)}`}
-              </strong>
-            </p>
-            <p className="wallet-hint">
-              Estimativa para estudo, sem impostos, proventos ou custos de venda
-              futuros. Não representa resultado fiscal.
-            </p>
-            {currentClassSnapshot.value.classes.length === 0 ? (
-              <p className="wallet-empty">
-                Defina classes e metas nesta carteira.
-              </p>
-            ) : (
-              <ul className="wallet-class-list">
-                {currentClassSnapshot.value.classes
-                  .toSorted(
-                    (first, second) => first.displayOrder - second.displayOrder,
-                  )
-                  .map((item) => (
-                    <li key={item.classId}>
-                      <h4>{item.name}</h4>
-                      <p>Meta: {decimalLabel(item.targetPercentage)}%</p>
-                      <p>
-                        Participação atual:{' '}
-                        {item.currentPercentage === null
-                          ? 'Indisponível (total zero ou avaliação incompleta)'
-                          : `${decimalLabel(item.currentPercentage)}%`}
-                      </p>
-                      <p>
-                        Desvio da meta:{' '}
-                        {item.deviationPercentagePoints === null
-                          ? 'Indisponível (total zero ou avaliação incompleta)'
-                          : `${deviationLabel(item.deviationPercentagePoints)} p.p.`}
-                      </p>
-                      <p>
-                        Valor da classe:{' '}
-                        <strong>
-                          {item.currentAmount === null
-                            ? 'Avaliação incompleta'
-                            : `R$ ${decimalLabel(item.currentAmount)}`}
-                        </strong>
-                      </p>
-                      <p>
-                        Resultado não realizado estimado:{' '}
-                        <strong>
-                          {item.unrealizedResult === null
-                            ? 'Avaliação incompleta'
-                            : `R$ ${decimalLabel(item.unrealizedResult)}`}
-                        </strong>
-                      </p>
-                      {item.positions.length === 0 ? (
-                        <p className="wallet-empty">
-                          Nenhuma posição nesta classe.
-                        </p>
-                      ) : (
-                        <ul className="wallet-class-positions">
-                          {item.positions.map((position) => (
-                            <li key={position.assetId}>
-                              <span>
-                                {position.name}
-                                {position.code ? ` · ${position.code}` : ''}
-                              </span>
-                              <span>
-                                {position.marketValue === null
-                                  ? 'Sem cotação para esta posição'
-                                  : `R$ ${decimalLabel(position.marketValue)}`}
-                              </span>
-                              <small>
-                                Resultado estimado:{' '}
-                                {position.unrealizedResult === null
-                                  ? 'Indisponível sem cotação'
-                                  : `R$ ${decimalLabel(position.unrealizedResult)}`}
-                              </small>
-                              {position.quotedAt && (
-                                <small>
-                                  Fonte: {position.source} · Cotação de{' '}
-                                  <time dateTime={position.quotedAt}>
-                                    {quoteTimeLabel(position.quotedAt)}
-                                  </time>
-                                  {' · Possível defasagem.'}
-                                </small>
-                              )}
-                              {(position.missingQuote ||
-                                (position.quotedAt !== null &&
-                                  /[1-9]/.test(position.quantity))) && (
-                                <>
-                                  {position.missingQuote && (
-                                    <small className="wallet-error">
-                                      Lance uma cotação para {position.name}{' '}
-                                      antes de usar esta avaliação.
-                                    </small>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      formsDisabled ||
-                                      quote.outcomeUncertain ||
-                                      loading ||
-                                      Boolean(current?.error) ||
-                                      !positions.some(
-                                        ({ assetId }) =>
-                                          assetId === position.assetId,
-                                      )
-                                    }
-                                    onClick={() =>
-                                      openQuoteFor(position.assetId)
-                                    }
-                                  >
-                                    {quoteActionLabel(
-                                      position.assetId,
-                                      position.name,
-                                      position.code,
-                                      item.name,
-                                      position.missingQuote,
-                                    )}
-                                  </button>
-                                </>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </>
-        )}
-      </section>
-
       <div className="wallet-positions">
         <div className="wallet-positions-header">
-          <h3>Posições</h3>
+          <h3 id="wallet-positions-title" tabIndex={-1}>
+            Posições
+          </h3>
           <button
             type="button"
             disabled={pending || loading}

@@ -261,7 +261,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-017 — Dashboard por categoria e ativo
 
-- **Status:** proposto; a visão privada por classe já mostra valores, meta, participação atual, desvio e resultado não realizado estimado por posição, classe e total. Demais indicadores aguardam definição. A demonstração visual sintética segue separada.
+- **Status** — O [painel de alocação da Carteira privada](PROJECT_SPEC.md#painel-de-alocação-da-carteira-privada) está implementado localmente. A fotografia reúne valores e resultado não realizado estimado por posição, classe e total. A comparação atual com a meta usa as classes salvas. Demais indicadores aguardam definição.
 - **Objetivo:** consolidar valor das posições, resultados e alocação em uma superfície responsiva; caixa só compõe o saldo depois do INC-023.
 - **Dependências:** INC-015 e INC-016.
 - **Critérios de aceite:** visão por categoria e ativo, estados sem dados/cotação e origem dos valores visível.
@@ -288,7 +288,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-020 — Gráficos de composição e evolução
 
-- **Status:** proposto.
+- **Status** — A comparação da participação atual com a meta salva por classe integra o INC-017. Gráficos por ativo e de evolução histórica seguem como propostas.
 - **Objetivo:** visualizar alocação por classe/ativo e evolução dos indicadores aprovados.
 - **Dependências:** INC-017 e histórico suficiente.
 - **Critérios de aceite:** unidades, períodos, legendas, tooltips e estados vazios acessíveis; nenhum gráfico implica previsão.

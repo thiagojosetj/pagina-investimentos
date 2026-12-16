@@ -82,7 +82,7 @@ A cotação é um registro imutável associado ao ativo da carteira. O backend m
 - `GET /api/v1/portfolios/{portfolioId}/positions` inclui `latestQuote` e `marketValue` em cada posição. A seleção usa, em ordem decrescente, instante de referência, instante de recebimento e sequência interna do registro. `marketValue` é uma string com duas casas, sem o teto unitário da cotação. Ambos os campos são `null` quando inexiste cotação.
 - A mesma leitura privada inclui `unrealizedResult`: para posição positiva cotada, `marketValue` já arredondado em centavos menos custo remanescente em centavos, sem outro arredondamento. A string assinada tem duas casas. Posição zerada devolve `0.00` mesmo sem cotação; posição positiva sem cotação devolve `null`. O custo de compra inclui taxa; vendas retiram custo proporcional pela regra de reconstrução, mas a receita e a taxa de vendas passadas não entram nesta estimativa. Cotação manual antiga mantém o cálculo e o aviso de possível defasagem. Não é rentabilidade, resultado realizado ou apuração fiscal; exclui proventos, impostos, caixa e custos de venda futuros.
 - Se a resposta se perder, o formulário preserva a chave e os dados para reenvio enquanto a página estiver aberta. Ao recarregar, a Carteira recupera a última cotação aplicável. Uma cotação retroativa pode ficar fora dessa leitura.
-- Consolidação da carteira, desvios e rentabilidade continuam no roadmap.
+- A Carteira privada mostra os totais e o desvio por classe na fotografia abaixo. A rentabilidade continua no roadmap.
 
 ### Fotografia para simular aportes por classe
 
@@ -97,6 +97,14 @@ Quando o total avaliado é positivo, a participação atual de cada classe é `v
 O usuário escolhe a carteira explicitamente, pode atualizar a fotografia e vê a possível defasagem das cotações manuais. O aporte usa o motor existente por classe, sem gravar resultado ou alterar carteira. O modo manual preserva o rascunho anterior. Ao sair do simulador, os dados privados da fotografia são removidos da tela. Classes históricas com nome acima de 60 caracteres e totais acima do limite monetário do POST atual precisam de correção na Carteira; a interface aponta a classe sem truncar nomes ou valores.
 
 O histórico de cotações da Carteira lista fatos manuais imutáveis por ativo, em páginas de 20 (máximo 100), com preço BRL, instante de referência e instante de recebimento. A ordem é a mesma da escolha da cotação vigente: referência, recebimento e sequência persistida, todos decrescentes. Registrar uma cotação ou recarregar posições reinicia a página visível; mudar de carteira remove os dados anteriores da tela.
+
+### Painel de alocação da Carteira privada
+
+Com uma carteira selecionada, o atalho **Alocação** leva aos totais e à comparação por classe, antes dos formulários de cadastro e movimentação. A mesma fotografia informa o valor de mercado, o resultado não realizado estimado e as posições por classe. Os atalhos para lançar ou atualizar cotações continuam disponíveis junto aos ativos.
+
+Se uma carteira existente não tiver classes, o painel orienta a definir as metas. A primeira classe aparece no painel depois de salva.
+
+Na ordem de exibição das classes, a barra indica a participação atual e o traço marca a meta salva na escala de 0% a 100%. A tela também apresenta ambos os percentuais e o desvio em pontos percentuais por escrito. Usa os valores da fotografia, sem ajustar os arredondamentos nem substituir as metas por rascunhos. Com total positivo, uma classe vazia tem participação de 0%. Com total zero ou cotação pendente, a tela mantém as metas e explica por que a comparação está indisponível, sem desenhar barras.
 
 ## 4. Fora do MVP
 
