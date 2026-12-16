@@ -437,6 +437,13 @@ export function PortfolioHoldings({
   }
 
   const openRequestedQuote = useEffectEvent((assetId: string) => {
+    if (draft.quote.outcomeUncertain && draft.quote.assetId !== assetId) {
+      setQuoteFormOpen(true)
+      setQuoteFeedback({
+        error: 'Confirme a cotação pendente antes de lançar a de outro ativo.',
+      })
+      return
+    }
     const asset = positions.find((position) => position.assetId === assetId)
     if (asset && asset.latestQuote === null && /[1-9]/.test(asset.quantity)) {
       openQuoteFor(assetId)
