@@ -1,6 +1,22 @@
 # Status do projeto
 
-**Última verificação integral local (05/12/2026):** 269 testes backend com Docker/PostgreSQL 18.6 e 199 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds aprovados. Os números nas seções datadas abaixo registram as verificações de cada entrega naquela época.
+## Carteira privada em 15/12/2026
+
+A Carteira permite registrar compras, vendas e cotações manuais. O [PR #32](https://github.com/thiagojosetj/pagina-investimentos/pull/32) integrou à `main` a fotografia privada que alimenta o simulador (INC-024) e a visão por classe (INC-025). A Carteira também mostra o resultado não realizado estimado por posição, por classe e no total.
+
+O histórico por ativo reúne compras e vendas (PR #35). Desde o [PR #52](https://github.com/thiagojosetj/pagina-investimentos/pull/52), cada venda mostra seu resultado realizado educacional em BRL. O backend reconstrói as movimentações antes de paginar, por isso uma compra retroativa pode alterar os resultados das vendas posteriores. O resultado por venda não mede rentabilidade nem apura tributos.
+
+Na verificação local, os testes de `readMovements` confirmaram que o cliente aceita `realizedResult` igual a `null` nas compras e ganho, prejuízo ou zero em texto com duas casas decimais nas vendas. O cliente rejeita a página inteira se um registro violar esse contrato.
+
+**Verificação integral local de 15/12/2026** — `scripts/check.ps1` passou com Docker e PostgreSQL 18.6. Os 279 testes do backend e os 244 testes do frontend em 15 arquivos passaram, assim como as verificações de formatação, lint, tipos e builds.
+
+No navegador local, com PostgreSQL descartável, o cenário sintético sem taxas nem cotação incluiu uma compra de quatro unidades a R$ 20,00 cada e três vendas de uma unidade a R$ 22,00, R$ 19,50 e R$ 20,00. Após recarregar a página, a compra ficou sem resultado e as vendas mostraram, na ordem, ganho de R$ 2,00, prejuízo de R$ 0,50 e resultado zero.
+
+**Verificação integral local de 05/12/2026** — Foram aprovados 269 testes backend com Docker/PostgreSQL 18.6 e 199 testes frontend em 12 arquivos, além de Spotless, Prettier, Oxlint, TypeScript e builds. Os registros abaixo preservam os resultados e as pendências de cada entrega na data da verificação.
+
+## Decisões pendentes
+
+Para avançar no INC-019, ainda é preciso comprovar os direitos de uso das cotações externas e aprovar a fonte e o contrato. A busca assistida de ativos (INC-021) depende dessa aprovação. A validação do login Google real e a publicação de um ambiente privado continuam pendentes.
 
 ## Limite da simulação pública
 
@@ -18,15 +34,15 @@ A cotação manual e o preenchimento do simulador pela carteira salva foram inte
 
 ## INC-014 — venda manual e movimentações
 
-A leitura das posições de uma carteira própria foi otimizada localmente. A API executa uma consulta para carteiras sem ativos e duas para carteiras com ativos, carregando os históricos em lote. O cálculo e a ordenação das movimentações continuam no backend; a leitura usa o mesmo snapshot transacional. A alteração ainda não foi publicada.
+O PR #32 integrou a leitura em lote das movimentações. Para calcular as posições, o serviço consulta os ativos e a última cotação de cada um em uma única instrução SQL. Se houver ativos, uma segunda consulta traz as movimentações ordenadas de toda a carteira na mesma transação.
 
 A implementação reúne compras e vendas em `portfolio_movement`, preserva compras existentes na migration V4 e deriva a posição pelo custo médio proporcional. A venda é imutável, idempotente e verifica saldo em toda a sequência de movimentações. O resultado mostrado é simplificado e não inclui impostos. O fluxo persistente funciona no ambiente local habilitado; a demonstração pública não salva carteiras.
 
 Verificações locais: a suíte completa passou com 222 testes backend e PostgreSQL; a verificação frontend posterior passou com 178 testes. Os testes cobrem upgrade com compra anterior, concorrência, venda retroativa, venda total, ownership, CSRF e recuperação de resposta perdida. No navegador, uma compra e uma venda sintéticas foram persistidas em banco temporário separado; após recarregar, a posição e o custo permaneceram corretos.
 
-**Atualizado em:** 29 de novembro de 2026
-
 ## INC-013 — Compra manual e posição derivada
+
+**Verificação local de 29 de novembro de 2026**
 
 A aba **Carteira** permite cadastrar um ativo fictício em uma classe salva, registrar uma compra manual e recuperar a posição derivada ao recarregar a página. O servidor valida a propriedade da carteira, calcula quantidade, custo e preço médio e aplica idempotência às compras. A interface apresenta os resultados do servidor e preserva o rascunho em falhas recuperáveis. As regras e os limites estão no [plano de compra manual](MANUAL_PURCHASE_PLAN.md).
 
@@ -37,15 +53,15 @@ A aba **Carteira** permite cadastrar um ativo fictício em uma classe salva, reg
 
 A revisão final local foi aprovada sem achados críticos ou importantes em aberto. A pré-contagem de dígitos antes da conversão para `BigDecimal` ficou adiada como otimização.
 
-A branch de trabalho local contém `c8df59b` (backend), `a37e29d` (interface de compra manual), `271ec21` (registro das verificações), `e4e56f8` (recuperação do fluxo) e `fb30cdd` (consistência da sessão e dos nomes de classe). O incremento segue sem push, execução de CI ou publicação. Venda, edição, exclusão e estorno de compras, cotações e integração externa ficam fora desta entrega.
+A `main` inclui `c8df59b` (backend), `a37e29d` (interface de compra manual), `271ec21` (registro das verificações), `e4e56f8` (recuperação do fluxo) e `fb30cdd` (consistência da sessão e dos nomes de classe). As vendas e cotações manuais vieram depois, nos incrementos INC-014 e INC-015.
 
 ## Correção da carga inicial da carteira
 
 Uma falha na primeira consulta das carteiras podia apresentar a lista como vazia e liberar a criação. A interface agora aguarda uma fotografia carregada com sucesso para mostrar essa área; erros 403, 500 ou de rede mostram o aviso e uma nova tentativa. O botão Sair permanece acessível quando a sessão foi confirmada, mesmo se a lista falhar. A recuperação consulta a sessão e as carteiras novamente, sem alterar o contrato da API ou o banco.
 
-Quatro regressões cobrem falhas de listagem, recuperação e saída com sessão válida. As verificações locais aprovaram 112 testes backend sem PostgreSQL e 105 testes frontend, além de formatação, lint, tipos e builds. O Docker Engine estava indisponível; não houve execução PostgreSQL atual, push, CI ou confirmação de deploy desta correção. O commit `3decbf9` integra a `main` local.
+Quatro regressões cobrem falhas de listagem, recuperação e saída com sessão válida. Em 28/11/2026, a verificação local aprovou 112 testes do backend e 105 do frontend, além de formatação, lint, tipos e builds. Como o Docker Engine estava indisponível, os testes com PostgreSQL ficaram fora daquela execução. A correção `3decbf9` integra a `main` remota.
 
-## Atualização corrente
+## Histórico da primeira carteira salva
 
 Os PRs #12 (Spotless), #13 (dependências frontend) e #11 (snapshot coerente, switch e aba Ativos) foram integrados à `main` após autorização do autor. A CI do #11 foi repetida sobre as dependências atualizadas e aprovou Backend, Frontend e Public demo image: [execução 36928760913](https://github.com/thiagojosetj/pagina-investimentos/actions/runs/36928760913). Isso inclui as regressões PostgreSQL antes pendentes. Os relatos abaixo preservam resultados históricos; menções a falta de push/CI nos incrementos antigos não descrevem mais o estado corrente.
 
@@ -55,7 +71,7 @@ Correções visuais: seta do seletor sem preenchimento nativo branco; destaque d
 
 A listagem de carteiras usa uma consulta para os IDs limitados e outra para carregar os respectivos snapshots por proprietário, em vez de uma consulta adicional por carteira. Sessões do modo errado são invalidadas. A atualização local foi verificada com 112 testes backend sem Docker e os checks de formatação, lint, tipos, testes e build do frontend. O Vitest usa até dois processos para evitar pressão de memória no Windows. PostgreSQL e a imagem pública são verificados na CI do PR #26. Os PRs #24 e #25 atualizaram dependências frontend com verificações aprovadas.
 
-## Estado real
+## Primeira publicação e infraestrutura
 
 O primeiro corte vertical está implementado, validado e publicado no GitHub e no Render. A demonstração pública está em [pagina-investimentos-demo.onrender.com](https://pagina-investimentos-demo.onrender.com) e oferece uma interface React responsiva conectada a uma API Spring Boot que calcula a distribuição de um novo aporte por déficit monetário projetado.
 
@@ -170,14 +186,13 @@ Os números desta seção são históricos; as verificações mais recentes de I
 
 - A validação do login Google real e a publicação de um ambiente privado seguem pendentes. A Carteira funciona localmente em `local-wallet` com identidade fictícia.
 - Classes vinculadas a ativos devem ser mantidas ao substituir as metas da carteira.
-- Os valores atuais do simulador são informados manualmente por classe ou preenchidos com o cenário demonstrativo.
+- O simulador aceita preenchimento manual, cenário demonstrativo ou fotografia da carteira salva. Uma posição positiva sem cotação bloqueia a simulação pela carteira até o registro do preço.
 - Nenhum dado de mercado ou provedor externo.
 - Apenas BRL.
 - A interface usa conversão numérica somente para formatação/gráficos; contratos financeiros continuam sendo strings e o backend é a fonte de verdade.
 - O teste de rollback usa `@MockitoSpyBean`, e o Mockito emite um aviso sobre carregamento dinâmico de agente no JDK. A suíte passa no JDK 21; a configuração do agente deverá ser revista antes de uma migração para um JDK que proíba esse comportamento.
-- A visão geral usa fixture fixa. A Carteira mostra posições derivadas de compras manuais. Rentabilidade e proventos continuam pendentes.
-- O preenchimento do simulador com a carteira salva depende também da avaliação das posições, prevista no INC-015.
-- A demonstração pública gratuita não persiste entradas, pode dormir após inatividade e ainda não tem limite por taxa de requisições. Não deve ser usada para dados financeiros reais.
+- A visão geral usa dados sintéticos fixos. A Carteira deriva as posições de compras e vendas manuais. Rentabilidade e proventos continuam pendentes.
+- A demonstração pública gratuita não persiste entradas e pode dormir após inatividade. Use apenas dados fictícios. O cálculo está sujeito ao [limite da simulação pública](#limite-da-simulação-pública).
 
 ## SIM-001 — equalização opcional com vendas simuladas
 
@@ -202,10 +217,6 @@ O perfil `demo` aplica headers de segurança antes do filtro de corpo, também e
 **Validação local:** backend `-Pwithout-docker verify` com 68 testes, zero falhas/erros, Spotless e build. Frontend completo com 41 testes e format-check, lint, typecheck e build. HTTP real do JAR demonstrativo confirmou página 200/no-cache e JavaScript com cache imutável/gzip. PostgreSQL e smoke da imagem dependem da CI; nenhum Docker local foi iniciado.
 
 **Validação completa na CI:** [execução 36326271598 do PR #10](https://github.com/thiagojosetj/pagina-investimentos/actions/runs/36326271598), sobre `0da5a32`, aprovou Backend, Frontend e Public demo image. Backend: 88 testes sem falhas, incluindo 20 com PostgreSQL real (sete de contexto/migration e 13 do serviço de carteiras). Frontend: 41 testes e demais verificações. Imagem: inicialização limitada a 512 MB, health, modos padrão/com vendas, 413 protegido, cache/gzip e documentação desativada. Esse resultado não comprova sozinho o deploy no Render.
-
-## Próximo incremento recomendado
-
-A revisão e as verificações locais do INC-013 foram concluídas. O próximo incremento funcional é o INC-014, que depende da aprovação das regras de venda manual antes da implementação. A integração da branch e a publicação do INC-013 dependem de decisões separadas. A validação do Google real segue aguardando configuração e aprovação.
 
 ## INC-008B — leitura coerente e nomes compatíveis
 

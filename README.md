@@ -22,7 +22,9 @@ Simulador de aportes com o exemplo sintético da própria interface. O aporte de
 - **API documentada** com OpenAPI e Swagger UI, com erros no formato `application/problem+json`.
 - **Carteiras e metas salvas:** primeira fatia autenticada com criação, consulta e edição das classes/metas, versionamento e isolamento pelo proprietário. Disponível no ambiente local `local-wallet`, com identidade fictícia explícita.
 - **Movimentações e posições na Carteira:** no modo `local-wallet`, cadastre ativos fictícios, registre compras e vendas manuais e recupere as posições derivadas após recarregar.
-- **Cotação manual:** informe preço em reais e data/hora com fuso. A posição exibe o valor estimado, a fonte manual e a data de referência em UTC, com aviso de possível defasagem.
+- **Histórico por ativo** em **Ver movimentações**. Cada venda mostra o resultado realizado educacional em reais, que pode ser ganho, prejuízo ou zero. Compras não têm resultado realizado.
+- **Cotação manual** em reais, com data e hora de referência e fuso horário. A posição exibe o valor estimado, a fonte manual e a referência em UTC, com aviso de possível defasagem. **Ver cotações** abre o histórico de preços do ativo.
+- **Carteira salva no simulador** com os valores por classe e as metas da fotografia privada. Na Carteira, a mesma fotografia mostra a participação de cada classe, o desvio da meta e o resultado não realizado estimado por posição, por classe e no total.
 - **Fundação do login web:** Spring Security, Google OpenID Connect, CSRF e sessões JDBC no PostgreSQL. O login Google real depende de credenciais/configuração externa e ainda precisa ser validado nesse ambiente.
 
 A demonstração pública está disponível em [pagina-investimentos-demo.onrender.com](https://pagina-investimentos-demo.onrender.com). Ela roda no Render Free sem banco ou contas: a visão geral é sintética e o simulador apenas calcula entradas fictícias, sem salvar uma carteira.
@@ -46,7 +48,7 @@ A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Bac
 - Validação do login Google com um cliente real e publicação de um ambiente privado com banco durável, backup e operação aprovados.
 - Edição, exclusão e estorno de movimentações ou cotações, rentabilidade e proventos.
 - Dashboard conectado: a visão geral atual usa uma fixture sintética.
-- Preenchimento do simulador a partir de posições reais persistidas; a transferência demonstrativa usa exclusivamente valores fixos e fictícios.
+- Distribuição do aporte entre ativos individuais. O simulador distribui o valor entre classes.
 
 Qualquer cotação externa dependerá de pesquisa e aprovação do provedor, licença, limites e defasagem.
 
@@ -138,6 +140,8 @@ $env:SPRING_PROFILES_ACTIVE = 'local-wallet'
 Em outro terminal, execute o frontend normalmente. Use apenas dados fictícios e mantenha ambos os processos em loopback. Esse perfil não solicita uma conta Google; `wallet` usa OIDC e exige configuração HTTPS/Google, descrita em [`docs/local-development.md`](docs/local-development.md). Na carteira salva, cadastre um ativo fictício vinculado a uma classe e registre uma compra para consultar a posição derivada. Veja os [limites da compra manual](docs/MANUAL_PURCHASE_PLAN.md).
 
 Em **Adicionar cotação manual**, selecione o ativo, informe o preço unitário em reais e preencha a data de referência com fuso, como `2026-11-10T15:00:00-03:00`. Por exemplo, 3,5 unidades com cotação de R$ 10,12345678 aparecem como R$ 35,43. As regras de cálculo e o contrato estão na [especificação](docs/PROJECT_SPEC.md#cotação-manual-e-valor-estimado).
+
+Na **Carteira**, clique em **Simular aporte com esta carteira**. Você também pode abrir o **Simulador**, clicar em **Usar minha carteira** e escolher a carteira salva. Se uma posição com quantidade positiva estiver sem cotação, registre o preço antes de simular. Use **Atualizar fotografia** para reler os valores e as metas. A simulação não altera a carteira. **Voltar ao modo manual** recupera o rascunho anterior.
 
 ## Testes e verificações
 
