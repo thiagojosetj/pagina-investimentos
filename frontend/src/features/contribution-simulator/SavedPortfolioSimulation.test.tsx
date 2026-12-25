@@ -826,10 +826,17 @@ describe('simulator with saved portfolio', () => {
       screen.getByRole('button', { name: 'Simular distribuição' }),
     )
 
-    await waitFor(() => expect(simulateContribution).toHaveBeenCalledOnce())
+    expect(await screen.findByText('R$ 2.000,02')).toBeVisible()
+    expect(
+      screen.getByText('Valor de mercado das posições').nextElementSibling,
+    ).toHaveTextContent('R$ 0,02')
+    expect(screen.getByText('+ R$ 2.000,00')).toBeVisible()
+    expect(screen.queryByText(/patrimônio|caixa/i)).not.toBeInTheDocument()
+    expect(simulateContribution).toHaveBeenCalledOnce()
     expect(vi.mocked(simulateContribution).mock.calls[0]![0]).toMatchObject({
       currency: 'BRL',
       contribution: '2000.00',
+      includeSales: false,
       allocations: [
         {
           classId: 'class-one',
@@ -843,6 +850,52 @@ describe('simulator with saved portfolio', () => {
         },
       ],
     })
+  })
+
+  it('describes sales using position values only until returning to manual mode', async () => {
+    const user = userEvent.setup()
+    const sales = {
+      method: 'TARGET_CLASS_REBALANCING_WITH_SIMULATED_SALES_V1',
+      currency: 'BRL' as const,
+      contribution: '2000.00',
+      includeSales: true,
+      allocations: [],
+      disclaimer: 'Simulação fictícia.',
+    }
+    vi.mocked(simulateContribution)
+      .mockResolvedValueOnce({
+        ...sales,
+        currentTotal: '0.02',
+        projectedTotal: '2000.02',
+      })
+      .mockResolvedValueOnce({
+        ...sales,
+        currentTotal: '10000.00',
+        projectedTotal: '12000.00',
+      })
+    render(<ContributionSimulator />)
+    await user.click(screen.getByRole('switch', { name: /Incluir vendas/ }))
+    await choosePortfolio(user)
+
+    const submit = screen.getByRole('button', { name: 'Simular distribuição' })
+    await user.click(submit)
+    expect(await screen.findByText('R$ 2.000,02')).toBeVisible()
+    expect(screen.getByText(/As vendas apenas redistribuem/)).toHaveTextContent(
+      'As vendas apenas redistribuem o valor das posições entre classes.',
+    )
+    expect(screen.getByText('Valor de mercado das posições')).toBeVisible()
+    expect(screen.queryByText(/patrimônio|caixa/i)).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+    )
+    expect(screen.queryByText('R$ 2.000,02')).not.toBeInTheDocument()
+    await user.click(submit)
+    expect(await screen.findByText('R$ 12.000,00')).toBeVisible()
+    expect(screen.getByText('Patrimônio atual')).toBeVisible()
+    expect(screen.getByText(/As vendas apenas redistribuem/)).toHaveTextContent(
+      'As vendas apenas redistribuem o patrimônio entre classes.',
+    )
   })
 
   it('identifies an oversized class total without sending it to the calculation API', async () => {

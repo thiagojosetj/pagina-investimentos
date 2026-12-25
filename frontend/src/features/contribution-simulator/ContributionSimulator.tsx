@@ -197,8 +197,10 @@ function EmptyResult({ includeSales }: { includeSales: boolean }) {
 
 function SimulationResult({
   result,
+  walletMode,
 }: {
   result: ContributionSimulationResponse
+  walletMode: boolean
 }) {
   return (
     <div className="result-content">
@@ -218,7 +220,9 @@ function SimulationResult({
 
       <dl className="totals-grid result-stage result-stage-totals">
         <div>
-          <dt>Patrimônio atual</dt>
+          <dt>
+            {walletMode ? 'Valor de mercado das posições' : 'Patrimônio atual'}
+          </dt>
           <dd>{formatCurrency(result.currentTotal)}</dd>
         </div>
         <div className="highlight-total">
@@ -234,7 +238,8 @@ function SimulationResult({
       {result.includeSales ? (
         <p className="sales-result-explanation">
           As compras simuladas usam o dinheiro novo e os valores das vendas
-          simuladas. As vendas apenas redistribuem o patrimônio entre classes.
+          simuladas. As vendas apenas redistribuem{' '}
+          {walletMode ? 'o valor das posições' : 'o patrimônio'} entre classes.
         </p>
       ) : null}
 
@@ -1181,7 +1186,11 @@ export function ContributionSimulator({
         aria-label="Resultado da simulação"
       >
         {result ? (
-          <SimulationResult key={resultVersion} result={result} />
+          <SimulationResult
+            key={resultVersion}
+            result={result}
+            walletMode={walletMode}
+          />
         ) : (
           <EmptyResult includeSales={includeSales} />
         )}
