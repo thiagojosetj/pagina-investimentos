@@ -31,6 +31,43 @@ describe('PortfolioOverview', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows position allocations with a decimal comma and both decimal places', () => {
+    render(
+      <PortfolioOverview
+        onExploreAssets={vi.fn()}
+        onOpenSimulator={vi.fn()}
+        onUseDemoPortfolio={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('row', { name: /SYN-STK-01/ })).toHaveTextContent(
+      '23,33%',
+    )
+    expect(screen.getByRole('row', { name: /SYN-CASH/ })).toHaveTextContent(
+      '5,00%',
+    )
+  })
+
+  it('localizes category percentages and chart labels while keeping valid CSS widths', () => {
+    render(
+      <PortfolioOverview
+        onExploreAssets={vi.fn()}
+        onOpenSimulator={vi.fn()}
+        onUseDemoPortfolio={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('40,00%')).toBeInTheDocument()
+    expect(screen.getByText('meta 35,00%')).toBeInTheDocument()
+    expect(screen.getByText('+5,00 p.p.')).toBeInTheDocument()
+    expect(screen.getByTitle('Ações: 40,00%')).toHaveStyle({ width: '40%' })
+    expect(
+      screen.getByRole('img', {
+        name: 'Composição sintética da carteira por categoria',
+      }),
+    ).toHaveAccessibleDescription(/Ações: 40,00%.*Caixa: 5,00%/)
+  })
+
   it('filters the visible items by category without requesting external data', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn()

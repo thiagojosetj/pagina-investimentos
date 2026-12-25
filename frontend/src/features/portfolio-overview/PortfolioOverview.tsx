@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DEMO_PORTFOLIO } from './demoPortfolio'
+import { DEMO_PORTFOLIO, type DemoCategory } from './demoPortfolio'
 import './PortfolioOverview.css'
 
 interface PortfolioOverviewProps {
@@ -12,6 +12,14 @@ function formatCurrency(value: string): string {
   const [integerPart, decimalPart = '00'] = value.split('.')
   const groupedInteger = BigInt(integerPart).toLocaleString('pt-BR')
   return `R$ ${groupedInteger},${decimalPart.padEnd(2, '0').slice(0, 2)}`
+}
+
+function formatPercentage(value: string): string {
+  return `${value.replace('.', ',')}%`
+}
+
+function formatCategoryAllocation(category: DemoCategory): string {
+  return `${category.name}: ${formatPercentage(category.currentPercentage)}`
 }
 
 export function PortfolioOverview({
@@ -95,6 +103,9 @@ export function PortfolioOverview({
             data-revealed={isCompositionRevealed}
             role="img"
             aria-label="Composição sintética da carteira por categoria"
+            aria-description={DEMO_PORTFOLIO.categories
+              .map(formatCategoryAllocation)
+              .join('. ')}
           >
             {DEMO_PORTFOLIO.categories.map((category, index) => (
               <span
@@ -105,7 +116,7 @@ export function PortfolioOverview({
                   width: `${category.currentPercentage}%`,
                   animationDelay: `${index * 55}ms`,
                 }}
-                title={`${category.name}: ${category.currentPercentage}%`}
+                title={formatCategoryAllocation(category)}
               />
             ))}
           </div>
@@ -123,8 +134,12 @@ export function PortfolioOverview({
                   <small>{formatCurrency(category.marketValue)}</small>
                 </div>
                 <div className="category-percentages">
-                  <strong>{category.currentPercentage}%</strong>
-                  <small>meta {category.targetPercentage}%</small>
+                  <strong>
+                    {formatPercentage(category.currentPercentage)}
+                  </strong>
+                  <small>
+                    meta {formatPercentage(category.targetPercentage)}
+                  </small>
                 </div>
                 <span
                   className={
@@ -257,7 +272,7 @@ export function PortfolioOverview({
                 </strong>
                 <span role="cell">
                   <b className="mobile-cell-label">Alocação</b>
-                  {item.allocationPercentage}%
+                  {formatPercentage(item.allocationPercentage)}
                 </span>
               </div>
             ))}
