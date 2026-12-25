@@ -151,7 +151,7 @@ As tarefas abaixo não substituem as dependências das fases seguintes. Cada ses
 - **Objetivo:** preservar a identidade de classes mantidas ao substituir as metas de uma carteira.
 - **Prioridade:** alta.
 - **Dependências:** INC-008 e aprovação do incremento seguinte pelo usuário.
-- **Critérios de aceite:** ID informado e pertencente à carteira é mantido ao renomear/reordenar/editar; ID nulo cria classe nova; ID omitido remove; IDs repetidos, desconhecidos ou de outra carteira são rejeitados; swaps respeitam índices únicos e a versão da carteira avança uma vez.
+- **Critérios de aceite** — Editar ou reordenar uma classe preserva o ID. Um ID nulo cria uma classe. Omitir um ID só remove a classe se ela não tiver ativos vinculados. O serviço rejeita IDs repetidos, desconhecidos ou de outra carteira. A troca de nomes ou de ordem respeita os índices únicos e cada substituição bem-sucedida avança a versão da carteira uma vez.
 - **Verificações:** 24 testes backend locais sem Docker; 44 testes backend na CI, incluindo 13 testes de integração PostgreSQL do serviço, todos sem falhas; Frontend CI aprovado.
 - **Definition of Done:** atendida — testes reais aprovados, documentação atualizada, diff revisado e PR publicado.
 
@@ -237,7 +237,7 @@ O INC-008B foi validado na CI do PR #11; a direção de autenticação foi deleg
 - **Status** — Integrado à `main` no PR #52 em 15/12/2026.
 - **Objetivo:** mostrar no histórico privado o resultado derivado de cada venda em BRL.
 - **Regra:** receita bruta menos taxa de venda e custo retirado; custo de compra inclui taxa, venda parcial usa proporção com `HALF_UP` em centavos e venda total remove o residual. Recalcular o histórico inteiro antes da paginação, inclusive após compra retroativa. Compra não tem resultado.
-- **Verificação do cliente** — `readMovements` aceita `realizedResult` nulo nas compras e texto decimal com duas casas nas vendas, incluindo prejuízo e zero. Um único registro incompatível invalida a página inteira.
+- **Verificação do cliente** — Os testes integrados no PR #54 confirmam que `readMovements` aceita `realizedResult` nulo nas compras e texto decimal com duas casas nas vendas, incluindo prejuízo e zero. Um único registro incompatível invalida a página inteira.
 - **Limites:** sem total realizado, rentabilidade, tributos, caixa, proventos ou cotação externa.
 
 ### INC-015A — Histórico privado de cotações manuais
@@ -262,7 +262,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-017 — Dashboard por categoria e ativo
 
-- **Status** — O [painel de alocação da Carteira privada](PROJECT_SPEC.md#painel-de-alocação-da-carteira-privada) está implementado localmente. A fotografia reúne valores e resultado não realizado estimado por posição, classe e total. A comparação atual com a meta usa as classes salvas. Demais indicadores aguardam definição.
+- **Status** — O PR #55 integrou à `main` o [painel de alocação da Carteira privada](PROJECT_SPEC.md#painel-de-alocação-da-carteira-privada). A fotografia reúne valores e resultado não realizado estimado por posição, classe e total. O painel compara a participação de cada classe com a meta salva. Os demais indicadores aguardam definição.
 - **Objetivo:** consolidar valor das posições, resultados e alocação em uma superfície responsiva; caixa só compõe o saldo depois do INC-023.
 - **Dependências:** INC-015 e INC-016.
 - **Critérios de aceite:** visão por categoria e ativo, estados sem dados/cotação e origem dos valores visível.
@@ -325,7 +325,7 @@ Os itens desta fase refletem a visão desejada, mas a divisão entre MVP e pós-
 
 ### INC-024 — Simulador preenchido pela carteira salva
 
-- **Status:** integrado à `main` no PR #32 em 05/12/2026; regra por ativo continua pendente.
+- **Status** — Integrado à `main` no PR #32 em 05/12/2026. Desde o PR #53, o atalho de cotação do simulador preserva os rascunhos da Carteira em memória e só os exibe após confirmar a sessão e o acesso à carteira. A regra por ativo continua pendente.
 - **Objetivo:** oferecer “usar minha carteira” para carregar posições avaliadas e metas do usuário sem redigitação.
 - **Dependências:** INC-009, INC-015 e autorização do INC-011.
 - **Critérios de aceite:** somente carteiras pertencentes ao usuário podem ser selecionadas; valores, fontes e instante da fotografia ficam visíveis; a simulação não altera a carteira.

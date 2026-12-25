@@ -28,7 +28,7 @@ A experiência principal desejada é um dashboard capaz de consolidar, com orige
 
 Rentabilidade, saldo, dividend yield e resultado possuem mais de uma definição válida. As fórmulas e o tratamento de compras, vendas, custos, proventos e períodos precisam ser aprovados antes da implementação. Alertas de desvio e simulações podem explicar a distância até as metas do usuário, mas não selecionar ativos nem se apresentar como recomendação financeira.
 
-Quando houver carteira persistida, o simulador deverá oferecer “usar minha carteira” e carregar posições, avaliações e metas sem exigir nova digitação. A primeira evolução continuará distribuindo o aporte entre classes; distribuir entre ativos só será permitido quando o próprio usuário definir metas ou outra regra explícita para cada ativo, evitando transformar a simulação em seleção implícita de investimentos.
+No ambiente privado, “Usar minha carteira” carrega as posições, as avaliações e as metas salvas no simulador. O aporte é distribuído entre classes. A distribuição entre ativos depende de metas ou de outra regra explícita definida pelo usuário para cada ativo.
 
 Caixa aparece na demonstração apenas como hipótese de interface. O modelo persistido de conta e movimentações de caixa ainda não foi aprovado; enquanto ele não existir, telas conectadas deverão usar o termo “valor de mercado das posições” e não inferir saldo de caixa.
 
@@ -54,16 +54,14 @@ Caixa aparece na demonstração apenas como hipótese de interface. O modelo per
 - Ação explícita “Simular esta demonstração” que pré-preenche o simulador com as cinco categorias sintéticas, inclusive Caixa como hipótese visual. O rascunho pode ser editado antes do envio à API; navegar normalmente entre as abas não substitui entradas manuais, enquanto repetir a ação demonstrativa reinicia o rascunho e limpa o resultado anterior.
 - Modos claro e escuro com preferência local e respeito à configuração inicial do sistema.
 
-### Planejado para completar o MVP
+### Carteira privada no MVP
 
-- Cadastro e autenticação de usuário.
-- Uma ou mais carteiras pertencentes ao usuário autenticado.
-- Classes de ativos e metas por carteira.
-- Cadastro manual de ativos e movimentações de compra e venda.
-- Reconstrução de quantidade, custo e preço médio a partir das movimentações.
-- Cotação manual identificada com data/hora e origem `MANUAL`.
-- Dashboard com patrimônio, alocação, desvios e acesso ao simulador.
-- Autorização no servidor e testes de isolamento entre usuários.
+- **Cadastro e autenticação** — O servidor cria ou localiza a conta interna a partir da identidade autenticada. O perfil `local-wallet` usa uma identidade fictícia.
+- **Carteiras e metas** — Cada usuário pode manter uma ou mais carteiras, cada uma com suas classes de ativos e metas. O servidor restringe o acesso ao titular e os testes verificam o isolamento entre usuários.
+- **Ativos e movimentações** — O usuário cadastra manualmente os ativos, as compras, as vendas e as cotações. Cada cotação inclui data e hora de referência e origem `MANUAL`. O servidor reconstrói a quantidade, o custo e o preço médio a partir das movimentações. O histórico por ativo mostra o resultado realizado educacional de cada venda.
+- **Alocação e simulação** — O [painel de alocação](#painel-de-alocação-da-carteira-privada) mostra o valor de mercado das posições, a participação de cada classe e o desvio em relação à meta salva. O simulador permite usar a mesma fotografia da carteira ou preencher os valores manualmente.
+
+A validação do login Google real, a publicação de um ambiente privado e os demais indicadores da visão consolidada continuam pendentes. A aba Visão geral usa dados sintéticos.
 
 ### Primeira carteira utilizável
 
@@ -197,11 +195,13 @@ A migration `V1__create_identity_and_portfolio_tables.sql` implementa a fundaç�
 - `portfolio`: UUID, nome, moeda-base `BRL`, proprietário, versão e timestamps. O nome é único por proprietário sem diferenciar maiúsculas e minúsculas.
 - `allocation_class`: classe configurada dentro da carteira, nome, ordem visual, percentual-alvo vigente, versão e timestamps. Nome e ordem são únicos dentro da carteira; o percentual usa `NUMERIC(7,4)` entre `0.0000` e `100.0000`.
 
-Os UUIDs são gerados pela aplicação, sem extensão específica no banco. Timestamps usam `TIMESTAMPTZ` e o backend opera em UTC. As chaves estrangeiras usam deleção restrita até que retenção, auditoria e exclusão de conta/carteira sejam decididas; não existe hard delete exposto. A camada de persistência mantém `updated_at` explicitamente.
+Os UUIDs são gerados pela aplicação, sem extensão específica no banco. Timestamps usam `TIMESTAMPTZ` e o backend opera em UTC. As chaves estrangeiras restringem a exclusão de registros vinculados. A API não oferece exclusão de contas ou carteiras enquanto as regras de retenção e auditoria aguardam definição. A camada de persistência mantém `updated_at` explicitamente.
 
 A soma de metas e o limite de uma a vinte classes são invariantes entre várias linhas. O serviço interno substitui o conjunto completo em uma transação, valida a soma exata `100.0000` com escala de quatro casas e exige ownership em todas as operações. A escrita usa compare-and-set sobre a versão da carteira para rejeitar edição concorrente; um `CHECK` isolado não consegue garantir essas regras.
 
-Na substituição interna de metas, cada classe existente é identificada por seu UUID. Renomear, reordenar ou alterar a meta mantém o ID e a criação; um item sem ID cria uma classe, e a ausência de um ID anteriormente presente remove essa classe. O serviço rejeita IDs que não pertençam à carteira e mantém a operação integralmente transacional. Antes de vincular ativos às classes, a política de exclusão de classes referenciadas deverá ser definida.
+Na substituição de metas, renomear, reordenar ou alterar o percentual de uma classe preserva seu UUID e a data de criação. Um item sem ID cria uma classe. O serviço rejeita IDs que não pertençam à carteira.
+
+Omitir o ID de uma classe só a remove se ela não tiver ativos cadastrados. Se houver um ativo vinculado, mesmo com posição zerada, a API responde `409` com o código `allocation-class-in-use`. A operação inteira é cancelada e a carteira mantém as metas e a versão anteriores.
 
 A leitura interna obtém carteira e classes em uma única consulta escalar ordenada, sempre filtrada pelo proprietário. Cabeçalho, versão e metas pertencem ao mesmo snapshot da instrução SQL; a projeção não reaproveita entidades antigas no contexto JPA. Isso não bloqueia uma edição posterior e não substitui o compare-and-set ao gravar.
 
@@ -215,6 +215,8 @@ app_user 1 ── N portfolio 1 ── N allocation_class
 ```
 
 ### Catálogo, ativos da carteira e movimentações
+
+Este modelo descreve a evolução proposta. As tabelas já usadas pela Carteira estão na seção [Persistido versus derivado](#persistido-versus-derivado).
 
 - `instrument`: identidade pública e opcional de um ativo listado selecionado em provedor aprovado; usa símbolo mais MIC/bolsa, nome, moeda, tipo normalizado e referência externa. Não será criado antes da integração real.
 - `portfolio_asset`: vínculo privado e obrigatório entre carteira, classe e item acompanhado. Pode referenciar um `instrument` listado ou representar renda fixa cadastrada manualmente.
@@ -242,9 +244,11 @@ Caixa não fará parte da primeira migration. Quando entrar, será modelado por 
 
 ### Persistido versus derivado
 
-Na fundação atual, o schema admite identidades, carteiras, classes e metas. As próximas migrations persistirão apenas fatos de entrada aprovados: vínculos privados de ativos, termos contratados, movimentações, avaliações e proventos identificados. Quantidade ou principal, custo da posição, preço médio, valor atual, resultados, saldo de caixa, totais por classe, desvios e sugestões de aporte continuarão derivados.
+Além de identidades, carteiras, classes e metas, o banco guarda os ativos da carteira (`portfolio_asset`), as compras e vendas (`portfolio_movement`) e as cotações manuais (`portfolio_quote`). O servidor calcula as posições, os valores de mercado, os resultados, os totais por classe, os desvios e as sugestões de aporte.
 
-As posições serão reconstruídas ordenando movimentações por data/hora e identificador estável; nenhuma tabela `position` será criada inicialmente. A venda não poderá exceder a quantidade disponível. Correções deverão preservar auditoria e provocar nova reconstrução; caches ou snapshots só serão considerados quando a medição justificar.
+Nos próximos incrementos, o banco deverá guardar apenas os fatos de entrada aprovados. O servidor calculará o principal da renda fixa e o saldo de caixa a partir desses registros quando cada recurso entrar no escopo.
+
+O servidor reconstrói a quantidade, o custo e o preço médio na ordem das movimentações do histórico, sem gravar uma tabela de posições. A venda não pode exceder a quantidade disponível. Eventuais correções deverão preservar a auditoria e provocar nova reconstrução. Armazenar resultados intermediários depende de medições que justifiquem essa mudança.
 
 O histórico privado por ativo mostra os fatos persistidos e o resultado realizado educacional derivado de cada venda, em páginas de 20 registros por padrão (máximo 100), ordenados por data da operação, instante de criação e sequência persistida. O valor bruto da compra inclui taxa e o da venda representa receita bruta antes da taxa. Para cada venda em BRL, `realizedResult = grossAmount - saleFee - removedCost`, como string decimal assinada com duas casas; valor negativo indica prejuízo. A compra não tem resultado realizado (`null`). A venda parcial retira `custo anterior × quantidade vendida ÷ quantidade anterior`, arredondado em centavos por `HALF_UP`; a venda total retira todos os centavos residuais. O backend reconstrói o histórico completo antes de paginar, portanto uma compra retroativa recalcula os resultados das vendas posteriores. A navegação por páginas deve ser reiniciada após nova movimentação. Este valor não representa rentabilidade nem apuração de tributos e não inclui caixa ou proventos.
 
@@ -270,7 +274,7 @@ O mapeamento Java das metas usa `BigDecimal` com escala validada nas bordas; os 
 
 - O modelo inicial não cobre desdobramentos, grupamentos, amortizações, subscrições, transferências de custódia ou tributação.
 - Instrumento global, renda fixa, movimentações, caixa, avaliações e proventos não pertencem à primeira migration; o desenho apenas reserva um caminho de evolução.
-- A política de exclusão de classes referenciadas por ativos ainda precisa ser definida antes da associação com ativos. A API de edição de metas existe na primeira fatia autenticada; o perfil público `demo` não a habilita.
+- A edição de metas exige sessão privada e mantém as classes com ativos vinculados. O perfil público `demo` não oferece essa operação.
 - A metodologia de preço médio será uma simplificação educacional documentada, não uma apuração fiscal oficial.
 - A estratégia de correção/remoção de movimentações precisa ser aprovada antes da migration correspondente.
 

@@ -1,5 +1,15 @@
 # Status do projeto
 
+## Carteira privada na `main` em 16/12/2026
+
+O [PR #55](https://github.com/thiagojosetj/pagina-investimentos/pull/55) integrou o [painel de alocação](PROJECT_SPEC.md#painel-de-alocação-da-carteira-privada). Ele mostra os totais das posições e compara a participação de cada classe com a meta salva. As metas em edição só entram na comparação após a gravação.
+
+Ao abrir uma cotação manual pelo simulador, a Carteira preserva os rascunhos em memória e confirma a mesma sessão e o acesso à carteira antes de exibi-los ([PR #53](https://github.com/thiagojosetj/pagina-investimentos/pull/53)).
+
+O histórico por ativo mostra o resultado realizado educacional de cada venda desde o [PR #52](https://github.com/thiagojosetj/pagina-investimentos/pull/52). O [PR #54](https://github.com/thiagojosetj/pagina-investimentos/pull/54) integrou os testes do contrato de `realizedResult`, que exige `null` nas compras e texto decimal com duas casas nas vendas.
+
+**Verificação de `6d10777`** — Em um clone limpo com Docker, `scripts/check.ps1` aprovou 279 testes do backend e 271 do frontend. A [CI da `main`](https://github.com/thiagojosetj/pagina-investimentos/actions/runs/49688314256) aprovou Backend, Frontend e Public demo image. A demonstração pública continua sem carteiras salvas.
+
 ## Carteira privada em 15/12/2026
 
 A Carteira permite registrar compras, vendas e cotações manuais. O [PR #32](https://github.com/thiagojosetj/pagina-investimentos/pull/32) integrou à `main` a fotografia privada que alimenta o simulador (INC-024) e a visão por classe (INC-025). A Carteira também mostra o resultado não realizado estimado por posição, por classe e no total.
