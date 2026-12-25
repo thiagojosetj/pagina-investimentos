@@ -555,6 +555,11 @@
     overflow-wrap: anywhere;
   }
 
+  .holding-row small {
+    overflow: visible;
+    white-space: normal;
+  }
+
   .allocation-action button,
   .category-filters button,
   .holdings-explore button {
