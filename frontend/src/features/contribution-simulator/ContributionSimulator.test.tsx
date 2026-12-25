@@ -481,6 +481,7 @@ describe('ContributionSimulator', () => {
     expect(
       await screen.findByText('Distribuição do novo aporte'),
     ).toBeInTheDocument()
+    expect(screen.getByText('Patrimônio atual')).toBeVisible()
     expect(screen.getByText('+ R$ 2.000,00')).toBeInTheDocument()
     expect(screen.getByText('R$ 1.200,00')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
@@ -665,6 +666,10 @@ describe('ContributionSimulator', () => {
     expect(
       await screen.findByText('Equalização por classe'),
     ).toBeInTheDocument()
+    expect(screen.getByText('Patrimônio atual')).toBeVisible()
+    expect(screen.getByText(/As vendas apenas redistribuem/)).toHaveTextContent(
+      'As vendas apenas redistribuem o patrimônio entre classes.',
+    )
     expect(screen.getAllByText('Sem movimentação')).toHaveLength(4)
     expect(screen.queryByText('Compra simulada')).not.toBeInTheDocument()
     expect(screen.queryByText('Venda simulada')).not.toBeInTheDocument()
