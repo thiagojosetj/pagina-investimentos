@@ -290,7 +290,7 @@ describe('ContributionSimulator', () => {
     )
   })
 
-  it.each(['-1', '100.0001', '01', '1e2'])(
+  it.each(['-1', '100.0001', '01', '1e2', '4.0,00', '4 0,00', '40,0.0'])(
     'marks unsupported target syntax %s invalid',
     (target) => {
       render(
@@ -474,6 +474,17 @@ describe('ContributionSimulator', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<ContributionSimulator />)
 
+    const contribution = screen.getByLabelText('Quanto você quer aportar?')
+    const amount = screen.getByLabelText('Valor atual de Ações')
+    const target = screen.getByLabelText('Meta percentual de Ações')
+    await user.clear(contribution)
+    await user.type(contribution, ' 2.000,00 ')
+    await user.clear(amount)
+    await user.type(amount, '4800.0')
+    await user.clear(target)
+    await user.type(target, ' 40,0000 ')
+    expect(screen.getByText(/Soma das metas:/)).toHaveTextContent('100,00%')
+
     await user.click(
       screen.getByRole('button', { name: 'Simular distribuição' }),
     )
@@ -492,8 +503,11 @@ describe('ContributionSimulator', () => {
       }),
     )
     const requestOptions = fetchMock.mock.calls[0]?.[1] as RequestInit
-    expect(JSON.parse(requestOptions.body as string)).toMatchObject({
-      includeSales: false,
+    const submitted = JSON.parse(requestOptions.body as string)
+    expect(submitted.includeSales).toBe(false)
+    expect(submitted.allocations[0]).toMatchObject({
+      currentAmount: '4800.00',
+      targetPercentage: '40.0000',
     })
   })
 
@@ -706,6 +720,81 @@ describe('ContributionSimulator', () => {
     expect(contribution).toHaveValue('2500,00')
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [' 1.234,56 ', '1234,56'],
+    ['1.234.567,89', '1234567,89'],
+    ['999.999.999.999.999,99', '999999999999999,99'],
+    [' 1234.5 ', '1234,50'],
+    ['1234,5', '1234,50'],
+  ])(
+    'completes valid monetary input %s without losing cents',
+    async (input, expected) => {
+      const user = userEvent.setup()
+      render(<ContributionSimulator />)
+
+      const amount = screen.getByLabelText('Valor atual de Ações')
+      await user.clear(amount)
+      await user.type(amount, input)
+      await user.tab()
+
+      expect(amount).toHaveValue(expected)
+    },
+  )
+
+  it.each([
+    ['1.2,34', '1.23.456,78', '4.0,00'],
+    ['1 2,34', '4 800.00', '4 0,00'],
+    ['1,2.3', '1..234,56', '40,0.0'],
+  ])(
+    'preserves malformed input %s, %s and %s for API validation',
+    async (contribution, currentAmount, targetPercentage) => {
+      const user = userEvent.setup()
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            detail:
+              'Use um valor monetário não negativo com até duas casas decimais.',
+          }),
+          { status: 422 },
+        ),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      render(<ContributionSimulator />)
+      const amount = screen.getByLabelText('Valor atual de Ações')
+      const target = screen.getByLabelText('Meta percentual de Ações')
+      const cash = screen.getByLabelText('Quanto você quer aportar?')
+
+      await user.clear(amount)
+      await user.type(amount, currentAmount)
+      await user.clear(target)
+      await user.type(target, targetPercentage)
+      await user.clear(cash)
+      await user.type(cash, contribution)
+      await user.tab()
+
+      expect(cash).toHaveValue(contribution)
+      expect(amount).toHaveValue(currentAmount)
+      expect(screen.getByText(/Soma das metas:/)).toHaveTextContent(
+        'valor inválido',
+      )
+      await user.click(
+        screen.getByRole('button', { name: 'Simular distribuição' }),
+      )
+      const submitted = JSON.parse(fetchMock.mock.calls[0][1].body as string)
+      expect(submitted.contribution).toBe(contribution)
+      expect(submitted.allocations[0]).toMatchObject({
+        currentAmount,
+        targetPercentage,
+      })
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'até duas casas decimais',
+      )
+      expect(
+        screen.queryByText('Distribuição do novo aporte'),
+      ).not.toBeInTheDocument()
+    },
+  )
 
   it('ignores a pending response after the user changes an input', async () => {
     const user = userEvent.setup()

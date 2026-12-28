@@ -74,9 +74,9 @@ const percentageFormatter = new Intl.NumberFormat('pt-BR', {
 })
 
 function normalizeDecimal(value: string): string {
-  const trimmed = value.trim().replace(/\s/g, '')
+  const trimmed = value.trim()
 
-  if (trimmed.includes(',')) {
+  if (/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+),\d*$/.test(trimmed)) {
     return trimmed.replace(/\./g, '').replace(',', '.')
   }
 
