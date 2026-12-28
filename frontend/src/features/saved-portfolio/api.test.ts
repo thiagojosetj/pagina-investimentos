@@ -7,6 +7,7 @@ import {
   readSession,
   readSimulationSnapshot,
   recordPurchase,
+  recordSale,
   saveTargets,
   WalletApiError,
 } from './api'
@@ -445,9 +446,42 @@ describe('manual holdings API', () => {
     },
   )
 
+  const quantityMessage =
+    /quantidade positiva.*até 1 bilhão de unidades.*até 10 casas decimais/i
+  it.each([
+    ['purchase', 'quantity', '1000000001', quantityMessage],
+    ['sale', 'quantity', '1000000001', quantityMessage],
+    ['sale', 'availableQuantity', '6', /ultrapassa a quantidade disponível/i],
+  ] as const)(
+    'distinguishes %s validation for %s from other quantity errors',
+    async (kind, field, quantity, message) => {
+      mutationServer(
+        {
+          code: 'invalid-holdings-request',
+          field,
+          detail: 'private backend detail',
+        },
+        400,
+      )
+      const record = kind === 'purchase' ? recordPurchase : recordSale
+      const result = record(
+        'synthetic/portfolio',
+        asset.id,
+        { ...amounts, quantity, unitPrice: '0.01', fee: '0' },
+        'synthetic-key',
+        new AbortController().signal,
+      )
+      await expect(result).rejects.toMatchObject({
+        status: 400,
+        code: `invalid-holdings-request:${field}`,
+        message: expect.stringMatching(message),
+      })
+      await expect(result).rejects.not.toThrow('private backend detail')
+    },
+  )
+
   it.each([
     ['tradeDate', /data da movimentação.*futura/i],
-    ['quantity', /quantidade.*10 casas decimais/i],
     ['unitPrice', /preço unitário.*8 casas decimais/i],
     ['fee', /taxa.*2 casas decimais/i],
     ['grossCost', /valor da movimentação.*R\$ 1 bilhão/i],
