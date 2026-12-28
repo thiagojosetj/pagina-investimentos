@@ -1026,6 +1026,14 @@ export function ContributionSimulator({
                         event.target.value,
                       )
                     }
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault()
+                      }
+                    }}
                     required
                     type="text"
                     value={allocation.targetPercentage}

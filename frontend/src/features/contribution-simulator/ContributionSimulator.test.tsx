@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContributionSimulator } from './ContributionSimulator'
@@ -719,6 +726,59 @@ describe('ContributionSimulator', () => {
 
     expect(contribution).toHaveValue('2500,00')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['40,0000', '40,'])(
+    'keeps focus and the target %s on Enter without submitting',
+    async (value) => {
+      const user = userEvent.setup()
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+      render(<ContributionSimulator />)
+
+      const target = screen.getByLabelText('Meta percentual de Ações')
+      await user.clear(target)
+      await user.type(target, value)
+      await user.keyboard('{Enter}')
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(target).toHaveFocus()
+      expect(target).toHaveValue(value)
+      await user.tab()
+      expect(
+        screen.getByRole('button', { name: 'Remover Ações' }),
+      ).toHaveFocus()
+    },
+  )
+
+  it('leaves Enter available to confirm text composition in a target', () => {
+    render(<ContributionSimulator />)
+    const target = screen.getByLabelText('Meta percentual de Ações')
+    expect(fireEvent.keyDown(target, { key: 'Enter', isComposing: true })).toBe(
+      true,
+    )
+  })
+
+  it('submits once when Enter activates the simulation button', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify(successfulResponse), { status: 200 }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContributionSimulator />)
+
+    await user.click(screen.getByLabelText('Quanto você quer aportar?'))
+    await user.tab()
+    await user.tab()
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByText('Distribuição do novo aporte')).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it.each([
