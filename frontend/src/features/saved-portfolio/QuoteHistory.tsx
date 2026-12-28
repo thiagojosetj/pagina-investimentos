@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { readQuoteHistory, WalletApiError } from './api'
 import type { QuoteHistoryPage } from './contracts'
 
@@ -26,6 +26,7 @@ export function QuoteHistory({
   const [result, setResult] = useState<QuoteHistoryPage | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const toggleButton = useRef<HTMLButtonElement>(null)
   const notifySessionExpired = useEffectEvent(onSessionExpired)
 
   useEffect(() => {
@@ -53,6 +54,16 @@ export function QuoteHistory({
   }, [open, page, retry, portfolioId, assetId])
 
   function showPage(nextPage: number) {
+    if (open) {
+      const toggle = toggleButton.current
+      toggle?.focus({ preventScroll: true })
+      // Stop any smooth scroll started by tabbing to the paging controls.
+      toggle?.scrollIntoView?.({
+        behavior: 'instant',
+        block: 'center',
+        inline: 'nearest',
+      })
+    }
     setPage(nextPage)
     setResult(null)
     setError(null)
@@ -63,6 +74,7 @@ export function QuoteHistory({
   return (
     <div className="wallet-quote-history">
       <button
+        ref={toggleButton}
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
