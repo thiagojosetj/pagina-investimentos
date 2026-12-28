@@ -467,7 +467,9 @@ export function PortfolioHoldings({
     setPurchaseFeedback(null)
   }
 
-  function editQuote(change: Partial<Omit<HoldingsDraft['quote'], 'key'>>) {
+  function editQuote(
+    change: Partial<Pick<HoldingsDraft['quote'], 'unitPrice' | 'quotedAt'>>,
+  ) {
     updateDraft((previous) => ({
       ...previous,
       quote: { ...previous.quote, ...change, key: null },
@@ -475,16 +477,20 @@ export function PortfolioHoldings({
     setQuoteFeedback(null)
   }
 
-  function openQuoteFor(assetId: string) {
-    focusQuotePrice.current = quotePriceInput.current === null
+  function selectQuoteAsset(assetId: string) {
     updateDraft((previous) => ({
       ...previous,
       quote:
-        previous.quote.assetId === assetId
-          ? previous.quote
-          : { ...emptyHoldingsDraft.quote, assetId },
+        previous.quote.assetId && previous.quote.assetId !== assetId
+          ? { ...emptyHoldingsDraft.quote, assetId }
+          : { ...previous.quote, assetId },
     }))
     setQuoteFeedback(null)
+  }
+
+  function openQuoteFor(assetId: string) {
+    focusQuotePrice.current = quotePriceInput.current === null
+    selectQuoteAsset(assetId)
     setQuoteFormOpen(true)
     quotePriceInput.current?.focus()
   }
@@ -1092,9 +1098,7 @@ export function PortfolioHoldings({
                   value={quoteAssetSelected ? quote.assetId : ''}
                   disabled={quote.outcomeUncertain}
                   required
-                  onChange={(event) =>
-                    editQuote({ assetId: event.target.value })
-                  }
+                  onChange={(event) => selectQuoteAsset(event.target.value)}
                 >
                   <option value="" disabled>
                     Selecione um ativo
