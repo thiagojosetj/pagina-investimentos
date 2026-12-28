@@ -401,30 +401,14 @@ export function ContributionSimulator({
     [],
   )
 
-  useEffect(() => {
-    if (active || (!walletMode && !snapshot)) return
-    const frame = window.requestAnimationFrame(() => {
-      walletRequest.current?.abort()
-      activeRequest.current?.abort()
-      if (!quoteReturn.current?.pending) quoteReturn.current = null
-      setWalletMode(false)
-      setWalletPortfolios([])
-      setSnapshot(null)
-      setSelectedPortfolioId('')
-      setWalletError(null)
-      setWalletLoading(false)
-      if (manualDraft.current) {
-        setAllocations(manualDraft.current.allocations)
-        setContribution(manualDraft.current.contribution)
-        setIncludeSales(manualDraft.current.includeSales)
-        setIsDemoPreset(manualDraft.current.isDemoPreset)
-        manualDraft.current = null
-      }
-      setResult(null)
-      setIsLoading(false)
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [active, walletMode, snapshot])
+  const hideWallet = useEffectEvent(() => {
+    if (!quoteReturn.current?.pending) quoteReturn.current = null
+    resetWalletMode()
+  })
+
+  useLayoutEffect(() => {
+    if (!active && (walletLoading || walletMode)) hideWallet()
+  }, [active, walletLoading, walletMode])
 
   const openRequestedPortfolio = useEffectEvent((portfolioId: string) => {
     void enterWalletMode(portfolioId)
@@ -566,9 +550,12 @@ export function ContributionSimulator({
 
   function leaveWalletMode() {
     quoteReturn.current = null
+    resetWalletMode()
+  }
+
+  function resetWalletMode() {
     walletRequest.current?.abort()
     walletRequest.current = null
-    invalidateSimulation()
     setWalletMode(false)
     setWalletPortfolios([])
     setSnapshot(null)
@@ -576,6 +563,7 @@ export function ContributionSimulator({
     setWalletError(null)
     setWalletLoading(false)
     if (manualDraft.current) {
+      invalidateSimulation()
       setAllocations(manualDraft.current.allocations)
       setContribution(manualDraft.current.contribution)
       setIncludeSales(manualDraft.current.includeSales)
@@ -754,8 +742,11 @@ export function ContributionSimulator({
     )
     .find((position) => position.missingQuote)
 
+  const enteringWallet = walletLoading && !walletMode
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!active || walletLoading) return
     if (walletMode && (!snapshot || snapshotIssue)) {
       setError(snapshotIssue ?? 'Escolha uma carteira para criar a fotografia.')
       return
@@ -865,6 +856,7 @@ export function ContributionSimulator({
           </div>
           <button
             className="text-button"
+            disabled={enteringWallet}
             type="button"
             onClick={restoreExample}
           >
@@ -995,7 +987,11 @@ export function ContributionSimulator({
 
         <div className="allocation-fields">
           {allocations.map((allocation, index) => (
-            <fieldset className="allocation-row" key={allocation.classId}>
+            <fieldset
+              className="allocation-row"
+              disabled={enteringWallet}
+              key={allocation.classId}
+            >
               <legend>Classe de ativo {index + 1}</legend>
               <label className="class-field">
                 <span>Classe</span>
@@ -1099,7 +1095,7 @@ export function ContributionSimulator({
         <div className="form-tools">
           <button
             className="add-button"
-            disabled={walletMode || allocations.length >= 20}
+            disabled={walletLoading || walletMode || allocations.length >= 20}
             onClick={addAllocation}
             type="button"
           >
@@ -1139,6 +1135,7 @@ export function ContributionSimulator({
             <b aria-hidden="true">R$</b>
             <input
               id="contribution"
+              disabled={enteringWallet}
               inputMode="decimal"
               onBlur={(event) => commitContribution(event.currentTarget.value)}
               onChange={(event) => updateContribution(event.target.value)}
@@ -1161,6 +1158,7 @@ export function ContributionSimulator({
               aria-describedby="sales-mode-description"
               checked={includeSales}
               className="sales-switch-input"
+              disabled={enteringWallet}
               id="include-sales"
               onChange={(event) => {
                 discardPendingQuoteChoices()
@@ -1195,7 +1193,8 @@ export function ContributionSimulator({
           className="submit-button"
           disabled={
             isLoading ||
-            (walletMode && (!snapshot || !!snapshotIssue || walletLoading))
+            walletLoading ||
+            (walletMode && (!snapshot || !!snapshotIssue))
           }
           type="submit"
         >

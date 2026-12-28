@@ -120,7 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 async function choosePortfolio(user: ReturnType<typeof userEvent.setup>) {
@@ -134,6 +134,154 @@ async function choosePortfolio(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('simulator with saved portfolio', () => {
+  async function startPendingWalletEntry(route: 'selector' | 'shortcut') {
+    const user = userEvent.setup()
+    let resolve!: (value: SavedPortfolio[]) => void
+    let reject!: (error: Error) => void
+    const list = new Promise<SavedPortfolio[]>((accept, fail) => {
+      resolve = accept
+      reject = fail
+    })
+    vi.mocked(readPortfolios).mockReturnValueOnce(list)
+    const { rerender } = render(<ContributionSimulator />)
+    const contribution = screen.getByLabelText('Quanto você quer aportar?')
+    const sales = screen.getByRole('switch', { name: /Incluir vendas/ })
+    fireEvent.change(contribution, { target: { value: '987,65' } })
+    fireEvent.click(sales)
+    const request =
+      route === 'shortcut' ? { version: 1, portfolioId: 'portfolio-one' } : null
+    if (request) {
+      rerender(<ContributionSimulator portfolioRequest={request} />)
+    } else {
+      await user.click(
+        screen.getByRole('button', { name: 'Usar minha carteira' }),
+      )
+    }
+    await screen.findByText('Consultando a carteira…')
+    const submit = screen.getByRole('button', { name: 'Simular distribuição' })
+    return {
+      user,
+      contribution,
+      sales,
+      submit,
+      resolve,
+      reject,
+      rerender,
+      request,
+    }
+  }
+
+  it.each(['selector', 'shortcut'] as const)(
+    'locks the manual draft during pending wallet entry via the %s',
+    async (route) => {
+      const { user, contribution, sales, submit, resolve } =
+        await startPendingWalletEntry(route)
+      await user.type(contribution, '432,10')
+      await user.click(sales)
+      expect(contribution).toHaveValue('987,65')
+      expect(sales).toBeChecked()
+      expect(contribution).toBeDisabled()
+      expect(sales).toBeDisabled()
+      expect(screen.getByLabelText('Nome da classe 1')).toBeDisabled()
+      expect(screen.getByLabelText('Valor atual de Ações')).toBeDisabled()
+      expect(screen.getByLabelText('Meta percentual de Ações')).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Remover Ações' }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Adicionar classe' }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Restaurar exemplo' }),
+      ).toBeDisabled()
+      expect(submit).toBeDisabled()
+      await act(async () => resolve([portfolio('portfolio-one')]))
+      if (route === 'selector') {
+        await user.selectOptions(
+          await screen.findByLabelText('Carteira salva'),
+          'portfolio-one',
+        )
+      }
+      await screen.findByText(/Fotografia de Carteira fictícia/)
+      expect(submit).toBeEnabled()
+      await user.click(
+        screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+      )
+      expect(contribution).toBeEnabled()
+      expect(contribution).toHaveValue('987,65')
+      expect(sales).toBeChecked()
+      expect(simulateContribution).not.toHaveBeenCalled()
+    },
+  )
+
+  it('blocks click, Enter and direct form submission during pending wallet entry', async () => {
+    const { user, submit, reject, contribution, sales } =
+      await startPendingWalletEntry('selector')
+    await user.click(submit)
+    await user.type(screen.getByLabelText('Nome da classe 1'), '{Enter}')
+    fireEvent.submit(submit.closest('form')!)
+    expect(simulateContribution).not.toHaveBeenCalled()
+    reject(new WalletApiError(503, 'Falha na lista.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Falha na lista.',
+    )
+    expect(contribution).toBeEnabled()
+    expect(sales).toBeEnabled()
+    expect(submit).toBeEnabled()
+    expect(screen.getByLabelText('Nome da classe 1')).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Restaurar exemplo' }),
+    ).toBeEnabled()
+    await user.clear(contribution)
+    await user.type(contribution, '432,10')
+    vi.mocked(simulateContribution).mockResolvedValueOnce({
+      method: 'TARGET_CLASS_REBALANCING_WITH_SIMULATED_SALES_V1',
+      currency: 'BRL',
+      currentTotal: '10000.00',
+      contribution: '432.10',
+      projectedTotal: '10432.10',
+      includeSales: true,
+      allocations: [],
+      disclaimer: 'Simulação fictícia.',
+    })
+    await user.click(submit)
+    expect(await screen.findByText('Equalização por classe')).toBeVisible()
+    expect(simulateContribution).toHaveBeenCalledOnce()
+    expect(vi.mocked(simulateContribution).mock.calls[0]?.[0]).toMatchObject({
+      contribution: '432.10',
+      includeSales: true,
+    })
+  })
+
+  it.each(['selector', 'shortcut'] as const)(
+    'cancels pending wallet entry via the %s and ignores a late list after returning',
+    async (route) => {
+      const { user, contribution, resolve, rerender, request } =
+        await startPendingWalletEntry(route)
+      const signal = vi.mocked(readPortfolios).mock.calls[0]?.[0]
+      rerender(
+        <ContributionSimulator active={false} portfolioRequest={request} />,
+      )
+      rerender(<ContributionSimulator active portfolioRequest={request} />)
+      expect(signal?.aborted).toBe(true)
+      expect(
+        screen.queryByText('Consultando a carteira…'),
+      ).not.toBeInTheDocument()
+      await user.clear(contribution)
+      await user.type(contribution, '432,10')
+      await act(async () => resolve([portfolio('portfolio-one')]))
+      expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(readSimulationSnapshot).not.toHaveBeenCalled()
+      expect(contribution).toHaveValue('432,10')
+      await choosePortfolio(user)
+      await user.click(
+        screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+      )
+      expect(contribution).toHaveValue('432,10')
+    },
+  )
+
   it('opens the requested portfolio with a new snapshot and keeps the manual draft', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<ContributionSimulator active />)
