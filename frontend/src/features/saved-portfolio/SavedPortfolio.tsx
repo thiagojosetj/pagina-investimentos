@@ -86,7 +86,9 @@ export function SavedPortfolio({
   const targetsDirty = useRef(false)
   const targetSequence = useRef(0)
   const targetNameInputs = useRef(new Map<string, HTMLInputElement>())
-  const pendingFocusTargetKey = useRef<string | null>(null)
+  const pendingTargetFocus = useRef<{ key: string; center?: boolean } | null>(
+    null,
+  )
 
   function selectPortfolio(portfolio: Portfolio | null) {
     selectedId.current = portfolio?.id ?? null
@@ -476,16 +478,23 @@ export function SavedPortfolio({
   }, [active, sessionCheckQueued, pending, quoteRequest])
 
   useLayoutEffect(() => {
-    const key = pendingFocusTargetKey.current
-    if (key !== null) {
-      pendingFocusTargetKey.current = null
-      targetNameInputs.current.get(key)?.focus()
-    }
+    const focus = pendingTargetFocus.current
+    if (!focus) return
+    pendingTargetFocus.current = null
+    const input = targetNameInputs.current.get(focus.key)
+    if (focus.center) {
+      input?.focus({ preventScroll: true })
+      input?.scrollIntoView?.({
+        behavior: 'instant',
+        block: 'center',
+        inline: 'nearest',
+      })
+    } else input?.focus()
   }, [draft])
 
   function addTarget() {
     const key = `new-${++targetSequence.current}`
-    pendingFocusTargetKey.current = key
+    pendingTargetFocus.current = { key }
     setDraft((current) => [
       ...current,
       { key, id: null, name: '', percentage: '0' },
@@ -495,8 +504,8 @@ export function SavedPortfolio({
   }
 
   function removeTarget(index: number, key: string) {
-    pendingFocusTargetKey.current =
-      draft[index + 1]?.key ?? draft[index - 1]?.key ?? null
+    const next = draft[index + 1] ?? draft[index - 1]
+    pendingTargetFocus.current = next ? { key: next.key } : null
     setDraft((current) => current.filter((target) => target.key !== key))
     markTargetsDirty(true)
     setNotice('')
@@ -545,11 +554,16 @@ export function SavedPortfolio({
     )
   }
 
-  const validationError =
-    (selected ? validateTargets(draft) : null) ??
-    (targetVersionConflict
-      ? 'Recarregue a versão mais recente das metas antes de salvar.'
-      : null)
+  const savedSelection =
+    portfolios.find(({ id }) => id === selected?.id) ?? selected
+  const hasVersionConflict =
+    targetVersionConflict !== null ||
+    savedSelection?.version !== selected?.version
+  const validationError = hasVersionConflict
+    ? 'As metas mudaram no servidor. Recarregue a versão mais recente antes de salvar.'
+    : selected
+      ? validateTargets(draft)
+      : null
   const canSaveTargets = dirty && !pending && !validationError
   const sessionVisible =
     canRecheckSession &&
@@ -559,8 +573,34 @@ export function SavedPortfolio({
     !sessionUncertain
   const authenticated = sessionVisible && walletLoaded
   const visibleError = error ?? (sessionVisible ? targetVersionConflict : null)
-  const savedSelection =
-    portfolios.find(({ id }) => id === selected?.id) ?? selected
+  const savedTargets = selected && dirty ? createTargetDraft(selected) : []
+  const removedTargets = savedTargets.filter(
+    (saved) => !draft.some((row) => row.id === saved.id),
+  )
+  const restoreBlock = hasVersionConflict
+    ? 'Para restaurar uma classe, recarregue primeiro as metas salvas.'
+    : draft.length >= 20
+      ? 'O rascunho tem 20 classes. Remova uma linha antes de restaurar outra.'
+      : null
+
+  function restoreTarget(target: TargetDraft) {
+    if (pending || restoreBlock) return
+    const precedingIds = new Set(
+      savedTargets.slice(0, savedTargets.indexOf(target)).map(({ id }) => id),
+    )
+    pendingTargetFocus.current = { key: target.key, center: true }
+    setDraft((current) => {
+      if (current.length >= 20 || current.some((row) => row.id === target.id))
+        return current
+      const index = current.filter(({ id }) => precedingIds.has(id)).length
+      return current.toSpliced(index, 0, target)
+    })
+    markTargetsDirty(true)
+    setNotice('')
+    setError((current) =>
+      current?.code === 'allocation-class-in-use' ? null : current,
+    )
+  }
 
   return (
     <section
@@ -893,6 +933,51 @@ export function SavedPortfolio({
                     </div>
                   ))}
                 </div>
+                {removedTargets.length > 0 && (
+                  <div
+                    className="wallet-restore-targets"
+                    role="group"
+                    aria-label="Classes removidas do rascunho"
+                  >
+                    <p className="wallet-hint" id="wallet-restore-hint">
+                      {restoreBlock ??
+                        'Restaure a classe com a meta salva para manter os ativos vinculados. Criar outra com o mesmo nome não recupera o vínculo.'}
+                    </p>
+                    <div className="wallet-actions">
+                      {removedTargets.map((target, index) => {
+                        const sameName = draft.findIndex(
+                          (row) =>
+                            row.name.trim().toLocaleLowerCase('pt-BR') ===
+                            target.name.trim().toLocaleLowerCase('pt-BR'),
+                        )
+                        const hintId = `wallet-restore-name-${index}`
+                        return (
+                          <div key={target.key}>
+                            <button
+                              type="button"
+                              disabled={
+                                pending || !!restoreBlock || sameName >= 0
+                              }
+                              aria-describedby={
+                                sameName >= 0 ? hintId : 'wallet-restore-hint'
+                              }
+                              onClick={() => restoreTarget(target)}
+                            >
+                              Restaurar classe {target.name}
+                            </button>
+                            {sameName >= 0 && (
+                              <p className="wallet-hint" id={hintId}>
+                                A classe {sameName + 1} já usa esse nome.
+                                Renomeie ou remova essa linha para restaurar a
+                                classe salva.
+                              </p>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 <button
                   type="button"
                   className="wallet-add"
@@ -947,7 +1032,7 @@ export function SavedPortfolio({
                       : 'Recarregar metas salvas'}
                   </button>
                 </div>
-                {targetVersionConflict && (
+                {hasVersionConflict && (
                   <p className="wallet-hint">
                     Confira seu rascunho antes de recarregar. A recarga
                     substitui estas metas pela versão salva mais recente.

@@ -893,6 +893,234 @@ describe('SavedPortfolio', () => {
     expect(screen.queryByLabelText('Nome da classe 3')).not.toBeInTheDocument()
   })
 
+  describe('restoring saved classes', () => {
+    const restoreStocks = () =>
+      screen.getByRole('button', { name: 'Restaurar classe Ações' })
+
+    async function removeStocks() {
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Remover classe 1' }),
+      )
+    }
+
+    function edit(label: string, value: string) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+
+    it('restores the saved ID after a class-in-use rejection and submits only on explicit save', async () => {
+      const user = userEvent.setup()
+      const portfolio = { ...examplePortfolio(), version: 7 }
+      const { fetchMock } = server([portfolio], true, [syntheticPosition])
+      const original = fetchMock.getMockImplementation()!
+      const writes: SaveTargetsRequest[] = []
+      fetchMock.mockImplementation(async (path, options) => {
+        if (path.endsWith('/targets')) {
+          const body = JSON.parse(String(options?.body)) as SaveTargetsRequest
+          writes.push(body)
+          if (!body.targets.some(({ id }) => id === 'stocks'))
+            return json({ code: 'allocation-class-in-use' }, 409)
+        }
+        return original(path, options)
+      })
+      render(<SavedPortfolio />)
+      await removeStocks()
+      edit('Nome da classe 1', 'FIIs locais')
+      edit('Meta da classe 1', '65')
+      const save = screen.getByRole('button', { name: 'Salvar metas' })
+      fireEvent.click(save)
+      expect(restoreStocks()).toBeDisabled()
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /classes que possuem ativos/,
+      )
+      const restore = restoreStocks()
+      restore.focus()
+      await user.keyboard('{Enter}')
+
+      const restored = screen.getByLabelText('Nome da classe 1')
+      expect(restored).toHaveFocus()
+      expect(restored).toHaveValue('Ações')
+      expect(screen.getByLabelText('Meta da classe 1')).toHaveValue('40,0000')
+      expect(screen.getByLabelText('Nome da classe 2')).toHaveValue(
+        'FIIs locais',
+      )
+      expect(screen.getByLabelText('Meta da classe 2')).toHaveValue('65')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(restore).not.toBeInTheDocument()
+      expect(writes).toHaveLength(1)
+      expect(save).toBeDisabled()
+      edit('Meta da classe 2', '25')
+      fireEvent.click(save)
+      expect(await screen.findByText(/Metas salvas\./)).toBeVisible()
+      expect(writes).toHaveLength(2)
+      expect(writes[1]).toEqual({
+        expectedVersion: 7,
+        targets: [
+          portfolio.targets[0],
+          { ...portfolio.targets[1], name: 'FIIs locais' },
+          ...portfolio.targets.slice(2),
+        ],
+      })
+    })
+
+    it('preserves unrelated edits when restoring before saving after a quote shortcut', async () => {
+      const first = examplePortfolio()
+      const { fetchMock } = server([first], true, [syntheticPosition])
+      const mounted = render(<SavedPortfolio />)
+      await removeStocks()
+      fireEvent.click(screen.getByRole('button', { name: 'Remover classe 1' }))
+      edit('Nome da classe 1', 'ETFs locais')
+      requestQuote(mounted, first.id)
+      expect(
+        await screen.findByLabelText('Preço da cotação (R$)'),
+      ).toHaveFocus()
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Restaurar classe FIIs' }),
+      )
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveValue('FIIs')
+      fireEvent.click(restoreStocks())
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveValue('Ações')
+      expect(screen.getByLabelText('Nome da classe 2')).toHaveValue('FIIs')
+      expect(screen.getByLabelText('Nome da classe 3')).toHaveValue(
+        'ETFs locais',
+      )
+      expect(
+        screen.queryByRole('button', { name: /Restaurar classe/ }),
+      ).not.toBeInTheDocument()
+      expect(
+        fetchMock.mock.calls.some(([path]) => path.endsWith('/targets')),
+      ).toBe(false)
+    })
+
+    it('keeps a same-name row separate and guides the user before restoring the original', async () => {
+      server([examplePortfolio()], true)
+      render(<SavedPortfolio />)
+      await removeStocks()
+      fireEvent.click(screen.getByRole('button', { name: 'Adicionar classe' }))
+      edit('Nome da classe 4', '  AÇÕES  ')
+      expect(restoreStocks()).toBeDisabled()
+      expect(restoreStocks()).toHaveAccessibleDescription(
+        /classe 4.*renomeie ou remova/i,
+      )
+      expect(screen.getByLabelText('Nome da classe 4')).toHaveValue('  AÇÕES  ')
+      edit('Nome da classe 4', 'Reserva')
+      fireEvent.click(restoreStocks())
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveValue('Ações')
+      expect(screen.getByLabelText('Nome da classe 5')).toHaveValue('Reserva')
+      expect(screen.getByLabelText('Meta da classe 5')).toHaveValue('0')
+      expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeEnabled()
+    })
+
+    it('requires space for the restored class at the twenty-row limit', async () => {
+      const portfolio = examplePortfolio()
+      for (let index = 4; index < 20; index++)
+        portfolio.targets.push({
+          id: `extra-${index}`,
+          name: `Classe extra ${index}`,
+          targetPercentage: '0.0000',
+          displayOrder: index,
+        })
+      server([portfolio], true)
+      render(<SavedPortfolio />)
+      await removeStocks()
+      fireEvent.click(screen.getByRole('button', { name: 'Adicionar classe' }))
+      expect(restoreStocks()).toBeDisabled()
+      expect(restoreStocks()).toHaveAccessibleDescription(/20 classes.*remova/i)
+      fireEvent.click(screen.getByRole('button', { name: 'Remover classe 20' }))
+      fireEvent.click(restoreStocks())
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveFocus()
+      expect(screen.getAllByLabelText(/^Nome da classe /)).toHaveLength(20)
+    })
+
+    it('still permits saving the removal of an unlinked class', async () => {
+      const { state } = server([examplePortfolio()], true)
+      render(<SavedPortfolio />)
+      await removeStocks()
+      expect(restoreStocks()).toBeEnabled()
+      edit('Meta da classe 1', '65')
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar metas' }))
+      await screen.findByText(/Metas salvas\./)
+      expect(state.portfolios[0]!.targets.map(({ id }) => id)).toEqual([
+        'fiis',
+        'etfs',
+        'fixed-income',
+      ])
+      expect(
+        screen.queryByRole('button', { name: /Restaurar classe/ }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('blocks a stale draft when a newer version arrives before any save attempt', async () => {
+      const first = examplePortfolio()
+      const { state, fetchMock } = server([first], true)
+      const mounted = render(<SavedPortfolio />)
+      await removeStocks()
+      edit('Meta da classe 1', '65')
+      expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeEnabled()
+
+      mounted.rerender(<SavedPortfolio active={false} />)
+      state.portfolios = [{ ...first, version: 1 }]
+      mounted.rerender(<SavedPortfolio />)
+      expect(await screen.findByLabelText('Meta da classe 1')).toHaveValue('65')
+      expect(restoreStocks()).toBeDisabled()
+      const save = screen.getByRole('button', { name: 'Salvar metas' })
+      expect(save).toBeDisabled()
+      expect(save).toHaveAccessibleDescription(/metas mudaram.*recarregue/i)
+      await act(async () => {
+        fireEvent.submit(save.closest('form')!)
+      })
+      expect(
+        fetchMock.mock.calls.some(([path]) => path.endsWith('/targets')),
+      ).toBe(false)
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Descartar rascunho e recarregar' }),
+      )
+      await screen.findByText(/Carteira recarregada/)
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveValue('Ações')
+      edit('Nome da classe 1', 'Ações locais')
+      expect(screen.getByRole('button', { name: 'Salvar metas' })).toBeEnabled()
+    })
+
+    it('does not restore from a stale version or bypass a version conflict', async () => {
+      const first = examplePortfolio()
+      const { state } = server([first], true, [syntheticPosition])
+      state.saveStatus = 409
+      const mounted = render(<SavedPortfolio />)
+      await removeStocks()
+      edit('Meta da classe 1', '65')
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar metas' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/outra sessão/)
+      expect(restoreStocks()).toBeDisabled()
+      state.portfolios = [{ ...first, version: 1 }]
+      requestQuote(mounted, first.id)
+      await screen.findByLabelText('Preço da cotação (R$)')
+      expect(restoreStocks()).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Salvar metas' }),
+      ).toBeDisabled()
+    })
+
+    it.each(['portfolio', 'identity'])(
+      'drops removed classes when a shortcut changes the %s',
+      async (change) => {
+        const first = examplePortfolio()
+        const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+        const { state } = server([first, second], true, [syntheticPosition])
+        vi.stubGlobal('confirm', () => true)
+        const mounted = render(<SavedPortfolio />)
+        await removeStocks()
+        expect(restoreStocks()).toBeEnabled()
+        if (change === 'identity') state.displayName = 'Outro titular'
+        requestQuote(mounted, change === 'portfolio' ? second.id : first.id)
+        await screen.findByLabelText('Preço da cotação (R$)')
+        expect(
+          screen.queryByRole('button', { name: /Restaurar classe/ }),
+        ).not.toBeInTheDocument()
+        expect(screen.getByLabelText('Nome da classe 1')).toHaveValue('Ações')
+      },
+    )
+  })
+
   it('keeps removal disabled when only one class remains', async () => {
     server(
       [
