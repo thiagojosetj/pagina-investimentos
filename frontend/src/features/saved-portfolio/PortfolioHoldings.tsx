@@ -15,6 +15,7 @@ import {
   WalletApiError,
 } from './api'
 import { emptyHoldingsDraft, purchaseRequest } from './contracts'
+import { assetLabelKey } from './assetLabelKey'
 import { QuoteHistory } from './QuoteHistory'
 import { MovementHistory } from './MovementHistory'
 import type {
@@ -224,10 +225,7 @@ export function PortfolioHoldings({
         : undefined
     const className = localName ?? position.allocationClassName
     const optionLabel = `${name} · ${className}`
-    const collisionKey = optionLabel
-      .normalize('NFC')
-      .replace(/\s+/g, ' ')
-      .trim()
+    const collisionKey = assetLabelKey(optionLabel)
     labelCounts.set(collisionKey, (labelCounts.get(collisionKey) ?? 0) + 1)
     return { position, name, className, optionLabel, collisionKey }
   })
