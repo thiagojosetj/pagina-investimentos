@@ -2,6 +2,14 @@
 
 O roadmap usa fatias verticais de aproximadamente uma a três horas. Itens futuros são propostas; decisões materiais continuam sujeitas à aprovação do autor.
 
+## Entrada de dados e navegação em revisão
+
+A revisão reúne ajustes da interface local sem alterar as fórmulas ou os contratos da API. O [roteiro de verificação](PROJECT_STATUS.md#entrada-de-dados-e-navegação-em-revisão) descreve como conferir esses fluxos com dados fictícios.
+
+- **Simulador e Ativos** — Preservar números malformados para correção, aceitar a notação brasileira e manter o foco ao editar metas ou reabrir detalhes.
+- **Carteira** — Manter os vínculos ao restaurar classes, proteger rascunhos durante cadastros e trocas de ativo, explicar o limite de quantidade e manter o foco ao navegar pelos históricos.
+- **Simulação com carteira salva** — Proteger o rascunho manual durante a consulta e recuperar uma vez o aporte e a opção de vendas ao voltar da cotação para a mesma carteira.
+
 ## Acompanhamento dos incrementos — 1 de outubro de 2026
 
 As tarefas abaixo não substituem as dependências das fases seguintes. Cada sessão entrega um resultado pequeno, não autenticação, deploy ou aplicativo completo em três horas. Contexto web/celular em [`WEB_MOBILE_PLAN.md`](WEB_MOBILE_PLAN.md).
@@ -12,7 +20,7 @@ As tarefas abaixo não substituem as dependências das fases seguintes. Cada ses
 | WEB-001 / alta | Corrigir cortes em 320 px e foco ao adicionar/remover classes; depende INC-004 | Controles dentro do painel, labels legíveis, foco previsível; testes de componente e inspeção geométrica em navegador | Concluído no PR #6; CI da `main` com o merge aprovada |
 | WEB-002 / média | Pré-preencher o simulador com o cenário sintético da visão geral; depende INC-004 e da visão demonstrativa | Ação explícita, cinco categorias inclusive Caixa hipotético, sem requisição antes do envio; navegação simples preserva rascunho, repetição da ação reinicia rascunho/resultado; testes de componente | Concluído no PR #8; CI da `main` aprovou Backend, Frontend e Public demo image |
 | WEB-003 / média | Refinar navegação, tema, alocação e resultado sem mudar regras financeiras; depende WEB-001 e WEB-002 | Rascunho preservado, loading acessível, barras e resultado com movimento breve, preferência por menos movimento respeitada; testes de componente e `npm run check` | Concluído localmente em 22/09: 52 testes backend sem Docker e 24 frontend; sem dependência visual nova |
-| WEB-004 / baixa | Corrigir o foco de controles compostos e completar centavos no frontend; depende WEB-001 | Contorno único para `R$`/`%`, Enter ou blur completam `,00`, nenhum envio prematuro; teste de componente e verificações frontend | Concluído localmente em 24/09: 25 testes frontend, format-check, lint, typecheck e build; sem mudança financeira ou de API |
+| WEB-004 / baixa | Corrigir o foco de controles compostos e completar centavos no frontend após WEB-001 | Contorno único para `R$` e `%`. Completar os centavos de valores monetários válidos ao pressionar Enter ou sair do campo, sem enviar a simulação | Concluído localmente em 24/09 com 25 testes frontend, format-check, lint, typecheck e build. Sem mudança financeira ou de API |
 | SIM-001 / média | Equalizar classes com vendas hipotéticas opcionais; depende INC-002/003/004 e ADR-014 | Padrão sem vendas, conservação do dinheiro, aporte zero e contrato compatível; testes de domínio, API e interface | Implementado; detalhes abaixo e em `class-rebalancing.md` |
 | WEB-005 / média | Melhorar anúncios assistivos e controle da espera; depende SIM-001 | Região de estado persistente, metas exatas em texto, cancelamento e timeout de 120s; testes de componente e API cliente | Concluído; CI do PR #10 com 41 testes frontend, lint, typecheck e build |
 | WEB-006 / baixa | Apresentar vendas opcionais como switch deslizante; depende SIM-001 | Off claro/esquerda, on verde/direita; clique, Tab/Espaço, foco, temas e movimento reduzido sem mudar cálculo | Concluído no PR #11; CI completa aprovada |

@@ -1,5 +1,27 @@
 # Status do projeto
 
+## Entrada de dados e navegação em revisão
+
+Estes ajustes podem ser conferidos na versão local. A demonstração pública continua sem contas ou carteiras salvas. Sua versão depende da última publicação no Render.
+
+### Conferir o simulador e a aba Ativos
+
+1. No aporte, digite `1.234,56` e pressione Enter. Confira `1234,56`. Repita com `1.2,34` e confira que o texto continua visível para correção.
+2. Em uma meta percentual, pressione Enter. O campo conserva o foco e o texto, sem iniciar o cálculo.
+3. Em **Ativos**, acione **Ver detalhes** duas vezes no mesmo ativo. Nas duas vezes, confira o foco no título do painel.
+
+### Conferir a Carteira no piloto local
+
+Use `local-wallet` com PostgreSQL, a identidade fictícia e uma carteira de teste com classes salvas.
+
+1. Cadastre um ativo com a compra em branco e confira a seleção automática. Recarregue a página, preencha apenas a taxa com `0` sem escolher ativo e cadastre outro. A compra deve continuar sem seleção. Limpe a taxa e repita com uma venda em branco.
+2. Em **Adicionar cotação manual**, informe preço e referência antes de escolher o primeiro ativo. Confira que ambos permanecem ao selecioná-lo e ficam vazios ao escolher o segundo.
+3. Em **Tipo de movimentação**, selecione **Compra** novamente e escolha um ativo em **Ativo da compra**. Informe a data de hoje, `1000000001` unidades e preço de R$ 0,01. Clique em **Registrar compra** e confira se a mensagem informa o limite de 1 bilhão de unidades e a precisão de até 10 casas decimais.
+4. Retire do rascunho uma classe com ativo e edite outra meta. Use **Restaurar classe** e confira o foco no nome, a meta salva e a outra edição intacta. Ajuste as metas para somarem 100% e clique em **Salvar metas** para liberar o atalho **Simular aporte com esta carteira**.
+5. Com 21 registros do mesmo tipo em um ativo, use Tab e Enter para avançar e voltar no histórico. O botão que oculta o histórico deve ficar visível e com foco em cada troca. Repita no outro histórico.
+6. No **Simulador**, anote o aporte manual. Com uma conexão lenta, clique em **Usar minha carteira** e abra **Ativos** durante a consulta. Ao voltar ao simulador, confira se o rascunho continua editável e se a resposta tardia mantém os dados intactos.
+7. Selecione uma carteira com uma posição positiva sem preço. Altere o aporte e a opção de vendas, use o atalho para lançar a cotação e volte por **Simular aporte com esta carteira**. Confira as duas escolhas. Edite o aporte, clique em **Atualizar fotografia** e confira que a edição prevalece. **Voltar ao modo manual** deve recuperar o aporte anotado.
+
 ## Carteira privada na `main` em 16/12/2026
 
 O [PR #55](https://github.com/thiagojosetj/pagina-investimentos/pull/55) integrou o [painel de alocação](PROJECT_SPEC.md#painel-de-alocação-da-carteira-privada). Ele mostra os totais das posições e compara a participação de cada classe com a meta salva. As metas em edição só entram na comparação após a gravação.
@@ -121,7 +143,7 @@ As animações ficam restritas à preferência `no-preference`; com a preferênc
 
 Em 24 de setembro de 2026, o anel de foco dos controles compostos passou a envolver o campo inteiro, inclusive os prefixos `R$` e sufixos `%`. Ao confirmar um valor monetário com Enter ou ao sair do campo, uma entrada inteira recebe automaticamente os centavos exibidos, por exemplo `4800` para `4800,00`; uma única casa decimal é completada sem arredondamento implícito.
 
-O Enter encerra a edição sem disparar a simulação. Valores inválidos ou com mais de duas casas decimais continuam visíveis para a validação da API, preservando o backend como fonte de verdade para regras financeiras. No frontend, 25 testes Vitest, format-check, lint, typecheck e build passaram.
+Nos campos monetários, Enter encerra a edição sem disparar a simulação. Valores inválidos ou com mais de duas casas decimais continuam visíveis para validação pela API. No frontend, 25 testes Vitest, format-check, lint, typecheck e build passaram.
 
 ## Entregue
 
