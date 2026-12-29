@@ -68,6 +68,7 @@ function server(
     portfolios: initial,
     authenticated,
     displayName: 'Usuário fictício',
+    loginMode: 'local',
     saveStatus: 200,
   }
   const fetchMock = vi.fn(async (path: string, options: RequestInit = {}) => {
@@ -75,7 +76,7 @@ function server(
       return json({
         authenticated: state.authenticated,
         displayName: state.authenticated ? state.displayName : undefined,
-        loginMode: 'local',
+        loginMode: state.loginMode,
         walletAvailable: true,
       })
     if (path === '/api/v1/csrf')
@@ -1283,6 +1284,136 @@ describe('SavedPortfolio', () => {
       screen.queryByRole('button', { name: 'Entrar com usuário fictício' }),
     ).not.toBeInTheDocument()
   })
+
+  async function confirmWallet(
+    fetchMock: ReturnType<typeof server>['fetchMock'],
+    start: () => void,
+  ) {
+    const original = fetchMock.getMockImplementation()!
+    let reads = 0
+    let finishList!: () => void
+    fetchMock.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/portfolios' && ++reads === 2)
+        await new Promise<void>((resolve) => {
+          finishList = resolve
+        })
+      return original(path, options)
+    })
+    start()
+    await waitFor(() => expect(finishList).toBeDefined())
+    expect(screen.getByText('Verificando sua sessão…')).toBeVisible()
+    expect(
+      screen.queryByLabelText('Nome da nova carteira'),
+    ).not.toBeInTheDocument()
+    await act(async () => finishList())
+  }
+
+  it('keeps the first portfolio name after confirming an empty local wallet on return', async () => {
+    const { state, fetchMock } = server([], true)
+    const mounted = render(<SavedPortfolio />)
+    const name = '  Primeiro cenário  '
+    fireEvent.change(await screen.findByLabelText('Nome da nova carteira'), {
+      target: { value: name },
+    })
+    mounted.rerender(<SavedPortfolio active={false} />)
+    await confirmWallet(fetchMock, () =>
+      mounted.rerender(<SavedPortfolio active />),
+    )
+    expect(await screen.findByLabelText('Nome da nova carteira')).toHaveValue(
+      name,
+    )
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'),
+    ).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Criar carteira' }))
+    await screen.findByRole('heading', { name: 'Metas de Primeiro cenário' })
+    expect(state.portfolios).toMatchObject([{ name: name.trim() }])
+    expect(screen.getByLabelText('Nome da nova carteira')).toHaveValue('')
+  })
+
+  it.each([
+    { status: 403, existing: false, keepName: false },
+    { status: 404, existing: false, keepName: false },
+    { status: 503, existing: false, keepName: true },
+    { status: 403, existing: true, keepName: true },
+    { status: 404, existing: true, keepName: true },
+  ])(
+    'handles the new portfolio name on retry after HTTP $status with existing portfolio $existing',
+    async ({ status, existing, keepName }) => {
+      const { fetchMock } = server(existing ? [examplePortfolio()] : [], true)
+      const mounted = render(<SavedPortfolio />)
+      const name = 'Novo cenário'
+      fireEvent.change(await screen.findByLabelText('Nome da nova carteira'), {
+        target: { value: name },
+      })
+      mounted.rerender(<SavedPortfolio active={false} />)
+      const original = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((path, options) =>
+        path === '/api/v1/portfolios'
+          ? Promise.resolve(json({}, status))
+          : original(path, options),
+      )
+      mounted.rerender(<SavedPortfolio active />)
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(
+        screen.queryByLabelText('Nome da nova carteira'),
+      ).not.toBeInTheDocument()
+
+      fetchMock.mockImplementation(original)
+      await confirmWallet(fetchMock, () =>
+        fireEvent.click(checkSessionButton()),
+      )
+      expect(await screen.findByLabelText('Nome da nova carteira')).toHaveValue(
+        keepName ? name : '',
+      )
+    },
+  )
+
+  it.each(['google', 'identity change', 'new portfolio'])(
+    'clears the first portfolio name on return with %s',
+    async (change) => {
+      const { state } = server([], true)
+      if (change === 'google') state.loginMode = 'google'
+      const mounted = render(<SavedPortfolio />)
+      fireEvent.change(await screen.findByLabelText('Nome da nova carteira'), {
+        target: { value: 'Rascunho privado' },
+      })
+      mounted.rerender(<SavedPortfolio active={false} />)
+      if (change === 'identity change') state.displayName = 'Outro titular'
+      if (change === 'new portfolio') state.portfolios = [examplePortfolio()]
+      mounted.rerender(<SavedPortfolio active />)
+      expect(await screen.findByLabelText('Nome da nova carteira')).toHaveValue(
+        '',
+      )
+    },
+  )
+
+  it.each(['here', 'elsewhere'])(
+    'clears the first portfolio name after logging out %s and signing back in',
+    async (where) => {
+      const { state } = server([], true)
+      const mounted = render(<SavedPortfolio />)
+      fireEvent.change(await screen.findByLabelText('Nome da nova carteira'), {
+        target: { value: 'Rascunho privado' },
+      })
+      if (where === 'here') {
+        fireEvent.click(screen.getByRole('button', { name: 'Sair' }))
+      } else {
+        mounted.rerender(<SavedPortfolio active={false} />)
+        state.authenticated = false
+        mounted.rerender(<SavedPortfolio active />)
+      }
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: 'Entrar com usuário fictício',
+        }),
+      )
+      expect(await screen.findByLabelText('Nome da nova carteira')).toHaveValue(
+        '',
+      )
+    },
+  )
 
   it('logs into the synthetic session, creates, saves and reloads persistent targets', async () => {
     const user = userEvent.setup()
