@@ -49,7 +49,8 @@ Caixa aparece na demonstração apenas como hipótese de interface. O modelo per
 - Filtro por Ações, FIIs, ETFs, Renda fixa e Caixa.
 - Navegação entre a visão geral, a exploração de ativos demonstrativos e o simulador, preservando os rascunhos enquanto a página permanece aberta.
 - Aba Ativos com busca por código/nome/tipo/categoria, filtros e ordenação alfabética, usando os mesmos sete ativos sintéticos da visão geral. A hipótese de caixa não entra na lista de ativos.
-- Detalhes de cada exemplo com valor e participação fixos, fonte sintética e data de referência. A participação é a fração do cenário completo de R$ 60.000,00, inclusive a hipótese visual de caixa; filtros não mudam esse denominador.
+- Detalhes de cada exemplo com valor e participação fixos, fonte sintética e data de referência. A participação usa o cenário completo de R$ 60.000,00, inclusive a hipótese visual de caixa. Os filtros mantêm esse denominador.
+- **Ver detalhes** leva o foco ao título do painel mesmo se o ativo já estiver aberto. **Fechar detalhes** devolve o foco ao botão do ativo.
 - Não há cadastro, edição ou consulta externa nessa aba. Quantidade, preço de compra, rentabilidade e proventos não são inventados para preencher a demonstração.
 - Ação explícita “Simular esta demonstração” que pré-preenche o simulador com as cinco categorias sintéticas, inclusive Caixa como hipótese visual. O rascunho pode ser editado antes do envio à API; navegar normalmente entre as abas não substitui entradas manuais, enquanto repetir a ação demonstrativa reinicia o rascunho e limpa o resultado anterior.
 - Modos claro e escuro com preferência local e respeito à configuração inicial do sistema.
@@ -65,15 +66,23 @@ A validação do login Google real, a publicação de um ambiente privado e os d
 
 ### Primeira carteira utilizável
 
-O autor autorizou começar esta fatia em 1º de outubro de 2026. A aba Carteira cria/lista carteiras BRL e permite salvar suas classes/metas com soma exata de 100%, até quatro casas decimais, IDs estáveis e edição protegida por versão. A criação começa com um modelo editável 40/25/15/20. O proprietário vem exclusivamente da identidade validada no servidor.
+A aba Carteira permite criar e listar carteiras em BRL e salvar de 1 a 20 classes com metas de até quatro casas decimais que somam exatamente 100%. A criação começa com um modelo editável 40/25/15/20. O servidor identifica o titular e controla a versão das metas.
+
+Ao remover uma classe salva do rascunho, o usuário pode restaurá-la antes de salvar ou após uma recusa por vínculo com um ativo. A ação **Restaurar classe** recupera o identificador da classe, o nome e a meta salvos na mesma carteira. Mantém as outras edições e leva o foco ao nome restaurado, sem gravar. Se outra linha usar o mesmo nome, é preciso renomeá-la ou removê-la. Com 20 classes, é necessário liberar uma linha.
+
+Se a interface detectar uma versão mais recente ou o servidor informar conflito de versão, o rascunho permanece visível para revisão. Salvar e restaurar ficam bloqueados até que **Descartar rascunho e recarregar** recupere as metas atuais.
 
 `local-wallet` oferece uma identidade fictícia em loopback para testar PostgreSQL, sessão, recarregamento e logout. `wallet` usa Google OIDC, sem fallback de identidade, e exige origem HTTPS/configuração externa. Sessões JDBC compartilham o PostgreSQL e usam cookie protegido, CSRF e expiração. O ambiente público `demo` mantém somente as consultas sintéticas e o simulador; a aba Carteira explica que persistência não está habilitada.
 
-A Carteira permite registrar compras, vendas e cotações manuais para ativos cadastrados pelo usuário. As posições são reconstruídas a partir das movimentações salvas. O simulador aceita tanto o cenário informado na tela quanto uma fotografia privada da carteira selecionada.
+Cada compra ou venda manual aceita quantidade positiva de até 1 bilhão de unidades, com até 10 casas decimais. A venda também respeita a quantidade disponível. O servidor reconstrói as posições a partir das movimentações salvas.
+
+Cadastrar um ativo só o pré-seleciona na compra se não houver ativo, data, quantidade, preço, taxa, chave de reenvio ou confirmação pendente. Uma taxa digitada como `0` já conta como preenchimento. O cadastro preserva vendas, inclusive em branco, seleções anteriores e cotações em edição. A movimentação exige envio separado.
 
 ### Cotação manual e valor estimado
 
 A cotação é um registro imutável associado ao ativo da carteira. O backend multiplica a quantidade derivada pelo preço unitário em `BigDecimal` e arredonda uma única vez para duas casas com `HALF_UP`. Sem uma cotação, o valor fica indisponível. Uma posição zerada com cotação vale `0.00`. A interface mostra a cotação usada, a fonte manual e a data de referência em UTC, com aviso de possível defasagem.
+
+No formulário de cotação, a primeira escolha de ativo preserva o preço e a referência já digitados. Reabrir o mesmo ativo também mantém esses campos. Trocar um ativo já escolhido por outro limpa o preço e a referência. Se ainda houver uma cotação sem confirmação, o usuário precisa confirmá-la antes da troca.
 
 - `POST /api/v1/portfolios/{portfolioId}/assets/{assetId}/quotes` exige sessão, CSRF e o cabeçalho `Idempotency-Key` de até 64 caracteres. Aceita `unitPrice` como string decimal com ponto, valor maior que zero até R$ 1 bilhão e até oito casas decimais. `quotedAt` deve ser uma string ISO 8601 com data, hora, minutos e deslocamento explícito ou `Z`. Segundos e frações de até nove casas são opcionais. O ano em UTC deve ficar entre `0000` e `9999`. A referência deve ser igual ou anterior ao recebimento.
 - A resposta contém `id`, `assetId`, `unitPrice`, `quotedAt`, `receivedAt`, `source` (`MANUAL`) e `currency` (`BRL`). Os instantes são normalizados para UTC. Uma criação retorna `201`. Uma repetição equivalente no mesmo ativo e com a mesma chave retorna `200` e a cotação original, inclusive com outro deslocamento para o mesmo instante ou zeros decimais adicionais. Reutilizar a chave da mesma carteira para outra cotação retorna `409`. Carteira ou ativo indisponível para o titular retorna `404`.
@@ -92,9 +101,13 @@ Na mesma fotografia, `unrealizedResult` de cada posição segue a fórmula limit
 
 Quando o total avaliado é positivo, a participação atual de cada classe é `valor da classe × 100 ÷ total`, arredondada a quatro casas decimais com `HALF_EVEN`, como no resultado do simulador. O desvio em pontos percentuais é a participação arredondada menos a meta cadastrada. Com avaliação incompleta ou total zero, participação e desvio da visão por classe ficam indefinidos para todas as classes; o simulador existente serializa `0.0000` para participação quando seu total é zero. Percentuais exibidos podem não somar exatamente 100% após arredondamento independente.
 
-O usuário escolhe a carteira explicitamente, pode atualizar a fotografia e vê a possível defasagem das cotações manuais. O aporte usa o motor existente por classe, sem gravar resultado ou alterar carteira. O modo manual preserva o rascunho anterior. Ao sair do simulador, os dados privados da fotografia são removidos da tela. Classes históricas com nome acima de 60 caracteres e totais acima do limite monetário do POST atual precisam de correção na Carteira; a interface aponta a classe sem truncar nomes ou valores.
+Ao entrar pelo botão **Usar minha carteira** ou pelo atalho **Simular aporte com esta carteira**, o simulador bloqueia temporariamente a edição do rascunho manual, a restauração do exemplo e o envio enquanto consulta o acesso e a lista de carteiras. Se essa consulta falhar, a edição volta a ficar disponível com os mesmos dados. Abrir outra aba da aplicação durante a consulta cancela a espera e impede que uma resposta tardia substitua o rascunho.
 
-Ao voltar pelo atalho de cotação, a Carteira só exibe os rascunhos em memória após confirmar a mesma sessão e o acesso à carteira. Se a verificação falhar temporariamente, o usuário pode tentar de novo para abrir a cotação solicitada. A troca de carteira pede confirmação antes de descartar metas em edição. Compras, vendas e cotações sem confirmação preservam os dados e a chave de reenvio enquanto a página estiver aberta. Na mesma carteira, é preciso confirmar uma cotação pendente antes de lançar a de outro ativo.
+O usuário escolhe a carteira e pode atualizar a fotografia. O simulador avisa sobre possível defasagem das cotações manuais. O cálculo por classe não grava o resultado nem altera a carteira. **Voltar ao modo manual** recupera o rascunho anterior. Ao sair do simulador, a fotografia privada deixa de aparecer. Classes históricas com nome acima de 60 caracteres e totais acima do limite monetário da API precisam de correção na Carteira. A interface aponta a classe sem truncar nomes ou valores.
+
+Ao abrir a Carteira pelo atalho de cotação, o usuário só vê os rascunhos em memória após a confirmação da mesma sessão e do acesso à carteira. Se a verificação falhar temporariamente, é possível tentar novamente. A troca de carteira pede confirmação antes de descartar metas em edição. Compras, vendas e cotações sem confirmação preservam os dados e a chave de reenvio enquanto a página estiver aberta.
+
+Ao retornar ao simulador pelo atalho ou pelo seletor, uma nova fotografia autorizada da mesma carteira recupera uma única vez o aporte e a opção **Incluir vendas para equalizar classes**. O simulador aguarda uma leitura válida mesmo após falha temporária. Uma nova edição dessas escolhas prevalece sobre os valores guardados. Outra carteira não herda as escolhas e a perda de acesso cancela a recuperação. O retorno não inicia o cálculo.
 
 O histórico de cotações da Carteira lista fatos manuais imutáveis por ativo, em páginas de 20 (máximo 100), com preço BRL, instante de referência e instante de recebimento. A ordem é a mesma da escolha da cotação vigente: referência, recebimento e sequência persistida, todos decrescentes. Registrar uma cotação ou recarregar posições reinicia a página visível; mudar de carteira remove os dados anteriores da tela.
 
@@ -131,6 +144,8 @@ A intenção de lançar para web e celular foi reforçada em 13 de setembro de 2
 - opção booleana `includeSales`, desativada por padrão;
 - de 1 a 20 classes com identificador, nome, valor atual e percentual-alvo;
 - metas entre `0.0000%` e `100.0000%`, cuja soma deve ser exatamente `100.0000%`.
+
+Quando o usuário pressiona Enter ou sai de um campo monetário, o simulador completa os centavos de valores válidos. O formato brasileiro admite grupos de três dígitos separados por ponto antes da vírgula decimal, como em `1.234,56`. Separadores mal posicionados e espaços entre dígitos permanecem visíveis para validação. Na meta percentual, Enter preserva o texto digitado e o foco no campo. Nenhuma dessas ações envia a simulação.
 
 ### Representação e contrato
 
@@ -281,6 +296,7 @@ O mapeamento Java das metas usa `BigDecimal` com escala validada nas bordas; os 
 ## 7. Requisitos não funcionais
 
 - Responsividade a partir de 320 px e navegação por teclado nos fluxos críticos.
+- Nos históricos de movimentações e cotações, **Próxima**, **Anterior** e **Tentar novamente** levam o foco imediatamente ao botão **Ocultar movimentações** ou **Ocultar cotações** do mesmo ativo e o mantêm visível. A resposta não desloca o foco se o usuário já saiu do painel.
 - API sem stack trace ou detalhes internos em respostas.
 - Segredos somente em ambiente local/CI; exemplos sempre fictícios.
 - Verificações reproduzíveis por wrappers e lockfiles.

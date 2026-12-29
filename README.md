@@ -27,9 +27,9 @@ Simulador de aportes com o exemplo sintético da própria interface. O aporte de
 - **Carteira salva no simulador** com os valores por classe e as metas da fotografia privada. Na Carteira, a mesma fotografia mostra a participação de cada classe, o desvio da meta e o resultado não realizado estimado por posição, por classe e no total.
 - **Fundação do login web:** Spring Security, Google OpenID Connect, CSRF e sessões JDBC no PostgreSQL. O login Google real depende de credenciais/configuração externa e ainda precisa ser validado nesse ambiente.
 
-A demonstração pública está disponível em [pagina-investimentos-demo.onrender.com](https://pagina-investimentos-demo.onrender.com). Ela roda no Render Free sem banco ou contas: a visão geral é sintética e o simulador apenas calcula entradas fictícias, sem salvar uma carteira.
+A [demonstração pública](https://pagina-investimentos-demo.onrender.com) roda no Render Free, sem banco nem contas. A visão geral usa dados sintéticos e o simulador calcula entradas fictícias sem salvar carteiras. A versão online depende da última publicação no Render.
 
-A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Backend, Frontend e imagem pública aprovados na CI. A disponibilidade online acompanha o último deploy concluído no Render. A nova aba Carteira informa quando o ambiente não oferece persistência.
+A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Backend, Frontend e imagem pública aprovados na CI. Para experimentar os ajustes em revisão, execute o projeto localmente. O piloto `local-wallet` usa PostgreSQL e uma identidade fictícia.
 
 ## Destaques técnicos
 
@@ -127,7 +127,9 @@ Configurações de execução para o IntelliJ IDEA ficam em `.run/`. Detalhes do
 
 ### Primeira carteira salva local
 
-Inicie o PostgreSQL do projeto, execute **Local Wallet + Frontend** no IntelliJ e abra `http://localhost:5173`. Na aba **Carteira**, escolha **Entrar com usuário fictício**, crie uma carteira e edite suas classes/metas. Salvar e recarregar recupera os dados do PostgreSQL. Os percentuais precisam fechar exatamente 100%, com até quatro casas decimais. Uma edição concorrente retorna conflito e preserva o rascunho para revisão.
+Inicie o PostgreSQL do projeto, execute **Local Wallet + Frontend** no IntelliJ e abra `http://localhost:5173`. Na aba **Carteira**, escolha **Entrar com usuário fictício**, crie uma carteira e edite suas classes e metas. Os percentuais precisam fechar exatamente 100%, com até quatro casas decimais. Salve e recarregue para conferir os dados persistidos. Em caso de edição concorrente, a interface informa o conflito e preserva o rascunho para revisão.
+
+Se retirar uma classe salva do rascunho, use o botão **Restaurar classe** que exibe o nome original. Ele recupera a meta e mantém os ativos vinculados. Criar uma linha com o mesmo nome não recupera o vínculo. Confira as outras edições antes de salvar.
 
 Pelo PowerShell, com o PostgreSQL saudável, execute no terminal do backend:
 
@@ -139,9 +141,11 @@ $env:SPRING_PROFILES_ACTIVE = 'local-wallet'
 
 Em outro terminal, execute o frontend normalmente. Use apenas dados fictícios e mantenha ambos os processos em loopback. Esse perfil não solicita uma conta Google; `wallet` usa OIDC e exige configuração HTTPS/Google, descrita em [`docs/local-development.md`](docs/local-development.md). Na carteira salva, cadastre um ativo fictício vinculado a uma classe e registre uma compra para consultar a posição derivada. Veja os [limites da compra manual](docs/MANUAL_PURCHASE_PLAN.md).
 
+O cadastro de um ativo só o seleciona automaticamente em uma compra inteiramente vazia. Se já começou a preencher uma compra ou venda sem escolher o ativo, selecione-o antes de registrar a movimentação.
+
 Em **Adicionar cotação manual**, selecione o ativo, informe o preço unitário em reais e preencha a data de referência com fuso, como `2026-11-10T15:00:00-03:00`. Por exemplo, 3,5 unidades com cotação de R$ 10,12345678 aparecem como R$ 35,43. As regras de cálculo e o contrato estão na [especificação](docs/PROJECT_SPEC.md#cotação-manual-e-valor-estimado).
 
-Na **Carteira**, clique em **Simular aporte com esta carteira**. Você também pode abrir o **Simulador**, clicar em **Usar minha carteira** e escolher a carteira salva. Se uma posição com quantidade positiva estiver sem cotação, registre o preço antes de simular. Use **Atualizar fotografia** para reler os valores e as metas. A simulação não altera a carteira. **Voltar ao modo manual** recupera o rascunho anterior.
+Na **Carteira**, clique em **Simular aporte com esta carteira**. Outra opção é abrir o **Simulador**, clicar em **Usar minha carteira** e escolher a carteira salva. Se uma posição com quantidade positiva estiver sem cotação, use o atalho para registrar o preço antes de simular. Ao voltar à mesma carteira no simulador, confira o aporte e a opção de vendas antes de clicar em **Simular distribuição**. O backend faz os cálculos financeiros sem alterar a carteira. **Atualizar fotografia** relê os valores e as metas. **Voltar ao modo manual** recupera o rascunho anterior.
 
 ## Testes e verificações
 
@@ -204,7 +208,7 @@ Content-Type: application/json
 }
 ```
 
-Decimais no JSON usam ponto e são enviados como strings. A interface aceita ponto ou vírgula e normaliza apenas o formato; nenhum cálculo financeiro crítico é feito no navegador.
+Os decimais no JSON são strings com ponto. No simulador, `1234.56`, `1234,56` e `1.234,56` representam o mesmo valor. Uma entrada como `1.2,34` permanece visível para correção. Pressionar Enter em uma meta percentual mantém o foco no campo. Use **Simular distribuição** para enviar os dados.
 
 A opção **Incluir vendas para equalizar classes** permite simular compras e vendas monetárias entre classes. Ela começa desmarcada. Com a carteira de exemplo e aporte de R$ 500,00, simula R$ 600,00 de vendas e R$ 1.100,00 de compras para chegar às metas sobre R$ 10.500,00. Aporte zero também é permitido.
 

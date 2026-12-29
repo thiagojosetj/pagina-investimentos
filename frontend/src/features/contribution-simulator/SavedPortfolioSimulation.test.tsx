@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -119,7 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 async function choosePortfolio(user: ReturnType<typeof userEvent.setup>) {
@@ -133,6 +134,154 @@ async function choosePortfolio(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('simulator with saved portfolio', () => {
+  async function startPendingWalletEntry(route: 'selector' | 'shortcut') {
+    const user = userEvent.setup()
+    let resolve!: (value: SavedPortfolio[]) => void
+    let reject!: (error: Error) => void
+    const list = new Promise<SavedPortfolio[]>((accept, fail) => {
+      resolve = accept
+      reject = fail
+    })
+    vi.mocked(readPortfolios).mockReturnValueOnce(list)
+    const { rerender } = render(<ContributionSimulator />)
+    const contribution = screen.getByLabelText('Quanto você quer aportar?')
+    const sales = screen.getByRole('switch', { name: /Incluir vendas/ })
+    fireEvent.change(contribution, { target: { value: '987,65' } })
+    fireEvent.click(sales)
+    const request =
+      route === 'shortcut' ? { version: 1, portfolioId: 'portfolio-one' } : null
+    if (request) {
+      rerender(<ContributionSimulator portfolioRequest={request} />)
+    } else {
+      await user.click(
+        screen.getByRole('button', { name: 'Usar minha carteira' }),
+      )
+    }
+    await screen.findByText('Consultando a carteira…')
+    const submit = screen.getByRole('button', { name: 'Simular distribuição' })
+    return {
+      user,
+      contribution,
+      sales,
+      submit,
+      resolve,
+      reject,
+      rerender,
+      request,
+    }
+  }
+
+  it.each(['selector', 'shortcut'] as const)(
+    'locks the manual draft during pending wallet entry via the %s',
+    async (route) => {
+      const { user, contribution, sales, submit, resolve } =
+        await startPendingWalletEntry(route)
+      await user.type(contribution, '432,10')
+      await user.click(sales)
+      expect(contribution).toHaveValue('987,65')
+      expect(sales).toBeChecked()
+      expect(contribution).toBeDisabled()
+      expect(sales).toBeDisabled()
+      expect(screen.getByLabelText('Nome da classe 1')).toBeDisabled()
+      expect(screen.getByLabelText('Valor atual de Ações')).toBeDisabled()
+      expect(screen.getByLabelText('Meta percentual de Ações')).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Remover Ações' }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Adicionar classe' }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Restaurar exemplo' }),
+      ).toBeDisabled()
+      expect(submit).toBeDisabled()
+      await act(async () => resolve([portfolio('portfolio-one')]))
+      if (route === 'selector') {
+        await user.selectOptions(
+          await screen.findByLabelText('Carteira salva'),
+          'portfolio-one',
+        )
+      }
+      await screen.findByText(/Fotografia de Carteira fictícia/)
+      expect(submit).toBeEnabled()
+      await user.click(
+        screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+      )
+      expect(contribution).toBeEnabled()
+      expect(contribution).toHaveValue('987,65')
+      expect(sales).toBeChecked()
+      expect(simulateContribution).not.toHaveBeenCalled()
+    },
+  )
+
+  it('blocks click, Enter and direct form submission during pending wallet entry', async () => {
+    const { user, submit, reject, contribution, sales } =
+      await startPendingWalletEntry('selector')
+    await user.click(submit)
+    await user.type(screen.getByLabelText('Nome da classe 1'), '{Enter}')
+    fireEvent.submit(submit.closest('form')!)
+    expect(simulateContribution).not.toHaveBeenCalled()
+    reject(new WalletApiError(503, 'Falha na lista.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Falha na lista.',
+    )
+    expect(contribution).toBeEnabled()
+    expect(sales).toBeEnabled()
+    expect(submit).toBeEnabled()
+    expect(screen.getByLabelText('Nome da classe 1')).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Restaurar exemplo' }),
+    ).toBeEnabled()
+    await user.clear(contribution)
+    await user.type(contribution, '432,10')
+    vi.mocked(simulateContribution).mockResolvedValueOnce({
+      method: 'TARGET_CLASS_REBALANCING_WITH_SIMULATED_SALES_V1',
+      currency: 'BRL',
+      currentTotal: '10000.00',
+      contribution: '432.10',
+      projectedTotal: '10432.10',
+      includeSales: true,
+      allocations: [],
+      disclaimer: 'Simulação fictícia.',
+    })
+    await user.click(submit)
+    expect(await screen.findByText('Equalização por classe')).toBeVisible()
+    expect(simulateContribution).toHaveBeenCalledOnce()
+    expect(vi.mocked(simulateContribution).mock.calls[0]?.[0]).toMatchObject({
+      contribution: '432.10',
+      includeSales: true,
+    })
+  })
+
+  it.each(['selector', 'shortcut'] as const)(
+    'cancels pending wallet entry via the %s and ignores a late list after returning',
+    async (route) => {
+      const { user, contribution, resolve, rerender, request } =
+        await startPendingWalletEntry(route)
+      const signal = vi.mocked(readPortfolios).mock.calls[0]?.[0]
+      rerender(
+        <ContributionSimulator active={false} portfolioRequest={request} />,
+      )
+      rerender(<ContributionSimulator active portfolioRequest={request} />)
+      expect(signal?.aborted).toBe(true)
+      expect(
+        screen.queryByText('Consultando a carteira…'),
+      ).not.toBeInTheDocument()
+      await user.clear(contribution)
+      await user.type(contribution, '432,10')
+      await act(async () => resolve([portfolio('portfolio-one')]))
+      expect(screen.queryByLabelText('Carteira salva')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(readSimulationSnapshot).not.toHaveBeenCalled()
+      expect(contribution).toHaveValue('432,10')
+      await choosePortfolio(user)
+      await user.click(
+        screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+      )
+      expect(contribution).toHaveValue('432,10')
+    },
+  )
+
   it('opens the requested portfolio with a new snapshot and keeps the manual draft', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<ContributionSimulator active />)
@@ -350,10 +499,10 @@ describe('simulator with saved portfolio', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('blocks a positive position without quote and identifies the asset', async () => {
+  async function leaveForMissingQuote(manualSales = false) {
     const user = userEvent.setup()
     const onQuoteMissing = vi.fn()
-    vi.mocked(readSimulationSnapshot).mockResolvedValue({
+    vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
       ...firstSnapshot,
       totalAmount: null,
       totalUnrealizedResult: null,
@@ -381,22 +530,24 @@ describe('simulator with saved portfolio', () => {
     const mounted = render(
       <ContributionSimulator onQuoteMissing={onQuoteMissing} />,
     )
+    const contribution = screen.getByLabelText('Quanto você quer aportar?')
+    const sales = screen.getByRole('switch', { name: /Incluir vendas/ })
+    if (manualSales) fireEvent.click(sales)
+    fireEvent.click(screen.getByRole('button', { name: 'Usar minha carteira' }))
+    fireEvent.change(await screen.findByLabelText('Carteira salva'), {
+      target: { value: 'portfolio-one' },
+    })
 
-    await choosePortfolio(user)
-
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('alert')).toHaveTextContent(
       'Lance uma cotação para Ativo sem cotação',
     )
     expect(
       screen.getByRole('button', { name: 'Simular distribuição' }),
     ).toBeDisabled()
     expect(simulateContribution).not.toHaveBeenCalled()
-    await user.clear(screen.getByLabelText('Quanto você quer aportar?'))
-    await user.type(
-      screen.getByLabelText('Quanto você quer aportar?'),
-      '345,00',
-    )
-    await user.click(
+    fireEvent.change(contribution, { target: { value: '345,00' } })
+    fireEvent.click(sales)
+    fireEvent.click(
       screen.getByRole('button', {
         name: /Lançar cotação de Ativo sem cotação/i,
       }),
@@ -411,25 +562,250 @@ describe('simulator with saved portfolio', () => {
         screen.queryByText(/Fotografia de Carteira fictícia/),
       ).not.toBeInTheDocument(),
     )
-    vi.mocked(readSimulationSnapshot).mockResolvedValue(firstSnapshot)
-    mounted.rerender(
-      <ContributionSimulator
-        active
-        portfolioRequest={{ version: 2, portfolioId: 'portfolio-one' }}
-        onQuoteMissing={onQuoteMissing}
-      />,
+    let version = 0
+    function openPortfolio(portfolioId = 'portfolio-one') {
+      mounted.rerender(
+        <ContributionSimulator
+          portfolioRequest={{ version: ++version, portfolioId }}
+          onQuoteMissing={onQuoteMissing}
+        />,
+      )
+    }
+    return {
+      user,
+      contribution,
+      sales,
+      openPortfolio,
+      rerender: mounted.rerender,
+    }
+  }
+
+  it.each([
+    { route: 'shortcut', manualSales: false },
+    { route: 'selector', manualSales: true },
+  ])(
+    'restores both choices after a missing quote via the $route without changing the manual draft',
+    async ({ route, manualSales }) => {
+      const { user, contribution, sales, openPortfolio, rerender } =
+        await leaveForMissingQuote(manualSales)
+      if (route === 'shortcut') {
+        openPortfolio()
+        await screen.findByText(/Fotografia de Carteira fictícia/)
+      } else {
+        rerender(<ContributionSimulator />)
+        await choosePortfolio(user)
+      }
+      expect(contribution).toHaveValue('345,00')
+      expect(sales).toHaveProperty('checked', !manualSales)
+      expect(readSimulationSnapshot).toHaveBeenCalledTimes(2)
+      expect(simulateContribution).not.toHaveBeenCalled()
+      await user.click(
+        screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+      )
+      expect(contribution).toHaveValue('2000,00')
+      expect(sales).toHaveProperty('checked', manualSales)
+    },
+  )
+
+  it('keeps later edits on visibility changes after returning through the quote selector', async () => {
+    const { user, contribution, sales, rerender } = await leaveForMissingQuote()
+    rerender(<ContributionSimulator />)
+    await choosePortfolio(user)
+    await user.clear(contribution)
+    await user.type(contribution, '777,00')
+    await user.click(sales)
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('visible')
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+      await screen.findByText(/Fotografia de Carteira fictícia/)
+      expect(contribution).toHaveValue('777,00')
+      expect(sales).not.toBeChecked()
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
+  it('restores the quote draft only after a failed snapshot is successfully retried', async () => {
+    const { user, contribution, sales, openPortfolio } =
+      await leaveForMissingQuote()
+    vi.mocked(readSimulationSnapshot).mockRejectedValueOnce(
+      new WalletApiError(503, 'Tente novamente.'),
+    )
+    openPortfolio()
+    await screen.findByRole('alert')
+    expect(contribution).toHaveValue('2000,00')
+    expect(sales).not.toBeChecked()
+    await user.click(
+      screen.getByRole('button', { name: 'Atualizar fotografia' }),
     )
     await screen.findByText(/Fotografia de Carteira fictícia/)
-    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
-      '345,00',
+    expect(contribution).toHaveValue('345,00')
+    expect(sales).toBeChecked()
+  })
+
+  it('discards the quote draft if another portfolio is chosen first', async () => {
+    const { contribution, sales, openPortfolio } = await leaveForMissingQuote()
+    vi.mocked(readPortfolios).mockResolvedValue([
+      portfolio('portfolio-one'),
+      portfolio('portfolio-two'),
+    ])
+    vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
+      ...firstSnapshot,
+      portfolioId: 'portfolio-two',
+      portfolioName: 'Segunda',
+    })
+    openPortfolio('portfolio-two')
+    await screen.findByText(/Fotografia de Segunda/)
+    expect(contribution).toHaveValue('2000,00')
+    expect(sales).not.toBeChecked()
+    openPortfolio()
+    await screen.findByText(/Fotografia de Carteira fictícia/)
+    expect(contribution).toHaveValue('2000,00')
+    expect(sales).not.toBeChecked()
+  })
+
+  it.each([
+    { edits: 'none', expected: '345,00' },
+    { edits: 'both choices', expected: '777,00' },
+    { edits: 'contribution only', expected: '777,00' },
+    { edits: 'sales only', expected: '2000,00' },
+  ])(
+    'keeps quote choices out of another portfolio (edits before retry: $edits)',
+    async ({ edits, expected }) => {
+      const { user, contribution, sales, openPortfolio } =
+        await leaveForMissingQuote()
+      const retry = edits !== 'none'
+      vi.mocked(readPortfolios).mockResolvedValue([
+        portfolio('portfolio-one'),
+        portfolio('portfolio-two'),
+      ])
+      if (retry) {
+        vi.mocked(readSimulationSnapshot).mockRejectedValueOnce(
+          new WalletApiError(503, 'Tente novamente.'),
+        )
+      }
+      openPortfolio()
+      if (retry) {
+        await screen.findByRole('alert')
+        expect(screen.getByLabelText('Carteira salva')).toHaveValue(
+          'portfolio-one',
+        )
+        if (edits === 'both choices' || edits === 'contribution only') {
+          fireEvent.change(contribution, { target: { value: '777,00' } })
+        }
+        if (edits !== 'contribution only') await user.click(sales)
+        await user.click(
+          screen.getByRole('button', { name: 'Atualizar fotografia' }),
+        )
+      }
+      await screen.findByText(/Fotografia de Carteira fictícia/)
+      expect(contribution).toHaveValue(expected)
+      expect(sales).toHaveProperty('checked', edits !== 'contribution only')
+      vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
+        ...firstSnapshot,
+        portfolioId: 'portfolio-two',
+        portfolioName: 'Segunda',
+      })
+      await user.selectOptions(
+        screen.getByLabelText('Carteira salva'),
+        'portfolio-two',
+      )
+      await screen.findByText(/Fotografia de Segunda/)
+      expect(contribution).toHaveValue('2000,00')
+      expect(sales).not.toBeChecked()
+    },
+  )
+
+  it.each(['contribution', 'sales'])(
+    'respects a newer %s edit before retrying a quote return',
+    async (field) => {
+      const { user, contribution, sales, openPortfolio } =
+        await leaveForMissingQuote()
+      vi.mocked(readPortfolios).mockRejectedValueOnce(
+        new WalletApiError(503, 'Tente novamente.'),
+      )
+      openPortfolio()
+      await screen.findByRole('alert')
+      if (field === 'contribution') {
+        await user.clear(contribution)
+        await user.type(contribution, '777,00')
+      } else {
+        await user.click(sales)
+      }
+      openPortfolio()
+      await screen.findByText(/Fotografia de Carteira fictícia/)
+      expect(contribution).toHaveValue(
+        field === 'contribution' ? '777,00' : '2000,00',
+      )
+      expect(sales).toHaveProperty('checked', field === 'sales')
+    },
+  )
+
+  it.each(['session', 'ownership', 'forbidden', 'mismatched snapshot'])(
+    'discards a pending quote draft on lost access: %s',
+    async (reason) => {
+      const { contribution, sales, openPortfolio } =
+        await leaveForMissingQuote()
+      if (reason === 'session') {
+        vi.mocked(readSession).mockResolvedValueOnce({
+          authenticated: false,
+          walletAvailable: true,
+          loginMode: 'local',
+        })
+      } else if (reason === 'ownership') {
+        vi.mocked(readPortfolios)
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+      } else if (reason === 'forbidden') {
+        vi.mocked(readPortfolios).mockRejectedValueOnce(
+          new WalletApiError(403, 'Sem acesso'),
+        )
+      } else {
+        vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
+          ...firstSnapshot,
+          portfolioId: 'portfolio-other',
+        })
+      }
+      openPortfolio()
+      await screen.findByRole('alert')
+      openPortfolio()
+      await screen.findByText(/Fotografia de Carteira fictícia/)
+      expect(contribution).toHaveValue('2000,00')
+      expect(sales).not.toBeChecked()
+    },
+  )
+
+  it('ignores a cancelled quote return and its late snapshot', async () => {
+    const { user, contribution, sales, openPortfolio, rerender } =
+      await leaveForMissingQuote()
+    let resolve!: (value: PortfolioSimulationSnapshot) => void
+    vi.mocked(readSimulationSnapshot).mockImplementationOnce(
+      () =>
+        new Promise((finish) => {
+          resolve = finish
+        }),
     )
-    expect(readSimulationSnapshot).toHaveBeenCalledTimes(2)
+    rerender(<ContributionSimulator />)
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha carteira' }),
+    )
+    await user.selectOptions(
+      await screen.findByLabelText('Carteira salva'),
+      'portfolio-one',
+    )
     await user.click(
       screen.getByRole('button', { name: 'Voltar ao modo manual' }),
     )
-    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
-      '2000,00',
-    )
+    await act(async () => resolve(firstSnapshot))
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    openPortfolio()
+    await screen.findByText(/Fotografia de Carteira fictícia/)
+    expect(contribution).toHaveValue('2000,00')
+    expect(sales).not.toBeChecked()
   })
 
   it('refreshes the selected snapshot and removes private data when leaving the view', async () => {

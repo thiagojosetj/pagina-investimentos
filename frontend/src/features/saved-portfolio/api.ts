@@ -57,7 +57,10 @@ const purchaseValidationMessages = new Map([
     'tradeDate',
     'Confira a data da movimentação. Datas futuras são rejeitadas.',
   ],
-  ['quantity', 'Informe uma quantidade positiva com até 10 casas decimais.'],
+  [
+    'quantity',
+    'Informe uma quantidade positiva de até 1 bilhão de unidades, com até 10 casas decimais.',
+  ],
   [
     'availableQuantity',
     'A venda ultrapassa a quantidade disponível no histórico do ativo.',
