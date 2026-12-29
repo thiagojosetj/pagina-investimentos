@@ -14,6 +14,25 @@ interface AssetExplorerProps {
   initialCategoryId?: string
 }
 
+function revealControl(control: HTMLElement, fromKeyboard: boolean) {
+  const allowMotion = window.matchMedia?.(
+    '(prefers-reduced-motion: no-preference)',
+  ).matches
+  control.focus({ preventScroll: true })
+  if (fromKeyboard && allowMotion) {
+    // A pending Tab scroll can continue even when the new target is already visible.
+    window.scrollTo({
+      top: window.scrollY,
+      left: window.scrollX,
+      behavior: 'instant',
+    })
+  }
+  control.scrollIntoView?.({
+    block: 'nearest',
+    behavior: allowMotion ? 'smooth' : 'auto',
+  })
+}
+
 export function AssetExplorer({
   initialCategoryId = 'all',
 }: AssetExplorerProps) {
@@ -24,6 +43,10 @@ export function AssetExplorer({
   const detailButtons = useRef(new Map<string, HTMLButtonElement>())
   const searchInput = useRef<HTMLInputElement>(null)
   const detailsHeading = useRef<HTMLHeadingElement>(null)
+  const pendingFocus = useRef<{
+    control: HTMLElement
+    fromKeyboard: boolean
+  } | null>(null)
   const visibleAssets = useMemo(
     () => filterDemoAssets(search, categoryId, sort),
     [search, categoryId, sort],
@@ -34,25 +57,23 @@ export function AssetExplorer({
   )
 
   useLayoutEffect(() => {
-    if (selectedAsset) focusDetails()
-  }, [selectedAsset])
+    const request = pendingFocus.current
+    if (!request) return
+    pendingFocus.current = null
+    revealControl(request.control, request.fromKeyboard)
+  }, [selectedId])
 
-  function focusDetails() {
-    const heading = detailsHeading.current
-    heading?.focus({ preventScroll: true })
-    const allowMotion = window.matchMedia?.(
-      '(prefers-reduced-motion: no-preference)',
-    ).matches
-    heading?.scrollIntoView?.({
-      block: 'nearest',
-      behavior: allowMotion ? 'smooth' : 'auto',
-    })
-  }
-
-  function openDetails(assetId: string) {
-    if (assetId === selectedId) {
-      focusDetails()
-      return
+  function selectAsset(assetId: string | null, fromKeyboard: boolean) {
+    const control =
+      assetId === null && selectedId
+        ? detailButtons.current.get(selectedId)
+        : detailsHeading.current
+    if (control) {
+      if (assetId === selectedId) {
+        revealControl(control, fromKeyboard)
+        return
+      }
+      pendingFocus.current = { control, fromKeyboard }
     }
     setSelectedId(assetId)
   }
@@ -68,11 +89,6 @@ export function AssetExplorer({
     ) {
       setSelectedId(null)
     }
-  }
-
-  function closeDetails() {
-    if (selectedId) detailButtons.current.get(selectedId)?.focus()
-    setSelectedId(null)
   }
 
   function clearFilters() {
@@ -253,7 +269,9 @@ export function AssetExplorer({
                       aria-label={`Ver detalhes de ${asset.code}`}
                       aria-controls="assets-details"
                       aria-expanded={selectedId === asset.id}
-                      onClick={() => openDetails(asset.id)}
+                      onClick={(event) =>
+                        selectAsset(asset.id, event.detail === 0)
+                      }
                       ref={(button) => {
                         if (button) detailButtons.current.set(asset.id, button)
                         else detailButtons.current.delete(asset.id)
@@ -285,7 +303,7 @@ export function AssetExplorer({
               <button
                 className="assets-close"
                 type="button"
-                onClick={closeDetails}
+                onClick={(event) => selectAsset(null, event.detail === 0)}
               >
                 Fechar detalhes
               </button>
