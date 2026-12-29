@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { simulateContribution } from './api'
 import { WalletApiError, readSimulationSnapshot } from '../saved-portfolio/api'
 import {
@@ -72,6 +72,12 @@ const percentageFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
 })
+
+function preventImplicitSubmit(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    event.preventDefault()
+  }
+}
 
 function normalizeDecimal(value: string): string {
   const trimmed = value.trim()
@@ -1020,6 +1026,7 @@ export function ContributionSimulator({
                   onChange={(event) =>
                     updateAllocation(index, 'name', event.target.value)
                   }
+                  onKeyDown={preventImplicitSubmit}
                   required
                   type="text"
                   value={allocation.name}
@@ -1069,14 +1076,7 @@ export function ContributionSimulator({
                         event.target.value,
                       )
                     }
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === 'Enter' &&
-                        !event.nativeEvent.isComposing
-                      ) {
-                        event.preventDefault()
-                      }
-                    }}
+                    onKeyDown={preventImplicitSubmit}
                     required
                     type="text"
                     value={allocation.targetPercentage}

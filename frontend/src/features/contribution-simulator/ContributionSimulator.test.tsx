@@ -502,6 +502,7 @@ describe('ContributionSimulator', () => {
     expect(screen.getByText('Patrimônio atual')).toBeVisible()
     expect(screen.getByText('+ R$ 2.000,00')).toBeInTheDocument()
     expect(screen.getByText('R$ 1.200,00')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/allocation-simulations/contributions',
       expect.objectContaining({
@@ -728,6 +729,39 @@ describe('ContributionSimulator', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['existing', 'Ações nacionais'],
+    ['new', 'Fundo de '],
+  ])(
+    'keeps the %s class name and focus on Enter without submitting',
+    async (origin, value) => {
+      const user = userEvent.setup()
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+      render(<ContributionSimulator />)
+
+      if (origin === 'new') {
+        await user.click(
+          screen.getByRole('button', { name: 'Adicionar classe' }),
+        )
+      }
+      const input = screen.getByLabelText(
+        origin === 'new' ? 'Nome da classe 5' : 'Nome da classe 1',
+      )
+      await user.clear(input)
+      await user.type(input, value)
+      await user.keyboard('{Enter}')
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(input).toHaveFocus()
+      expect(input).toHaveValue(value)
+      await user.tab()
+      expect(
+        screen.getByRole('textbox', { name: `Valor atual de ${value.trim()}` }),
+      ).toHaveFocus()
+    },
+  )
+
   it.each(['40,0000', '40,'])(
     'keeps focus and the target %s on Enter without submitting',
     async (value) => {
@@ -751,13 +785,16 @@ describe('ContributionSimulator', () => {
     },
   )
 
-  it('leaves Enter available to confirm text composition in a target', () => {
-    render(<ContributionSimulator />)
-    const target = screen.getByLabelText('Meta percentual de Ações')
-    expect(fireEvent.keyDown(target, { key: 'Enter', isComposing: true })).toBe(
-      true,
-    )
-  })
+  it.each(['Nome da classe 1', 'Meta percentual de Ações'])(
+    'leaves Enter available to confirm text composition in %s',
+    (label) => {
+      render(<ContributionSimulator />)
+      const input = screen.getByLabelText(label)
+      expect(
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: true }),
+      ).toBe(true)
+    },
+  )
 
   it('submits once when Enter activates the simulation button', async () => {
     const user = userEvent.setup()
