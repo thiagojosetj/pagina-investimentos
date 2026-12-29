@@ -13,6 +13,9 @@ Comece com o perfil `simulator` ou `demo` em execução local.
 3. Clique em **Usar minha carteira**. O aviso deve informar que as carteiras salvas estão indisponíveis e que é possível simular manualmente. Confira se as edições permanecem.
 4. Com dados válidos, pressione Enter no botão **Simular distribuição**. O aviso deve desaparecer e o cálculo deve começar. Depois, clique em **Usar minha carteira** e em **Restaurar exemplo**. O aviso deve desaparecer e os valores iniciais devem voltar.
 5. Em **Ativos**, acione **Ver detalhes** duas vezes no mesmo ativo. Nas duas vezes, confira o foco no título do painel.
+6. Em **Visão geral**, clique em **Simular esta demonstração**. Com os valores do exemplo, clique em **Simular distribuição** e confira R$ 62.000,00 em **Total projetado**.
+7. Com a janela de 1.100 px de largura, digite `999999999999999,99` no valor atual de **Ações** e no aporte. Mantenha as demais classes e simule novamente. O **Total projetado** deve mostrar R$ 2.000.000.000.035.999,98 por inteiro.
+8. Repita com e sem **Incluir vendas para equalizar classes** em larguras de 1.100, 622 e 320 px. Confira se os três rótulos e valores aparecem sem cortes, inclusive os centavos. Verifique as bordas do painel mesmo que a página não tenha rolagem horizontal.
 
 Para os próximos passos, use `local-wallet` com PostgreSQL.
 
