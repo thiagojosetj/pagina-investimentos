@@ -410,6 +410,26 @@ export function PortfolioHoldings({
     } catch (failure) {
       if (controller.signal.aborted) return
       const error = asWalletError(failure)
+      // Only mapped numeric errors stay valid with the unchanged draft.
+      if (
+        kind !== 'asset' &&
+        error.status === 400 &&
+        (error.code === 'invalid-holdings-request:unitPrice' ||
+          (kind === 'purchase' &&
+            ['quantity', 'fee', 'grossCost'].some(
+              (field) => error.code === `invalid-holdings-request:${field}`,
+            )))
+      ) {
+        updateDraft((previous) => ({
+          ...previous,
+          [kind]: {
+            ...previous[kind],
+            outcomeUncertain: false,
+            numericValidation: { error: error.message },
+          },
+        }))
+        return
+      }
       if (kind === 'asset') {
         if (error.status === 0 || error.status >= 500) {
           reloadPositions()
@@ -423,16 +443,8 @@ export function PortfolioHoldings({
       if (
         kind === 'purchase' &&
         (!draft.purchase.outcomeUncertain ||
-          [
-            'availableQuantity',
-            'quantity',
-            'unitPrice',
-            'fee',
-            'grossCost',
-            'tradeDate',
-          ].some(
-            (field) => error.code === `invalid-holdings-request:${field}`,
-          )) &&
+          error.code === 'invalid-holdings-request:availableQuantity' ||
+          error.code === 'invalid-holdings-request:tradeDate') &&
         error.status >= 400 &&
         error.status < 500 &&
         error.status !== 408
@@ -449,8 +461,7 @@ export function PortfolioHoldings({
         error.status !== 408 &&
         (!draft.quote.outcomeUncertain ||
           error.code === 'idempotency-conflict' ||
-          error.code === 'invalid-holdings-request:quotedAt' ||
-          error.code === 'invalid-holdings-request:unitPrice')
+          error.code === 'invalid-holdings-request:quotedAt')
       ) {
         updateDraft((previous) => ({
           ...previous,
@@ -504,7 +515,12 @@ export function PortfolioHoldings({
   ) {
     updateDraft((previous) => ({
       ...previous,
-      purchase: { ...previous.purchase, ...change, key: null },
+      purchase: {
+        ...previous.purchase,
+        ...change,
+        key: null,
+        numericValidation: null,
+      },
     }))
     setPurchaseFeedback(null)
   }
@@ -514,7 +530,12 @@ export function PortfolioHoldings({
   ) {
     updateDraft((previous) => ({
       ...previous,
-      quote: { ...previous.quote, ...change, key: null },
+      quote: {
+        ...previous.quote,
+        ...change,
+        key: null,
+        numericValidation: null,
+      },
     }))
     setQuoteFeedback(null)
   }
@@ -595,6 +616,10 @@ export function PortfolioHoldings({
   const quoteAssetSelected = positions.some(
     ({ assetId }) => assetId === quote.assetId,
   )
+  const visiblePurchaseFeedback =
+    purchaseFeedback ?? (assetSelected ? purchase.numericValidation : null)
+  const visibleQuoteFeedback =
+    quoteFeedback ?? (quoteAssetSelected ? quote.numericValidation : null)
   const quoteReady =
     quoteAssetSelected &&
     quote.unitPrice.trim() !== '' &&
@@ -646,7 +671,12 @@ export function PortfolioHoldings({
       const key = quote.key ?? crypto.randomUUID()
       updateDraft((previous) => ({
         ...previous,
-        quote: { ...previous.quote, key, outcomeUncertain: true },
+        quote: {
+          ...previous.quote,
+          key,
+          outcomeUncertain: true,
+          numericValidation: null,
+        },
       }))
       await recordQuote(
         portfolioId,
@@ -959,7 +989,12 @@ export function PortfolioHoldings({
               const key = purchase.key ?? crypto.randomUUID()
               updateDraft((previous) => ({
                 ...previous,
-                purchase: { ...previous.purchase, key, outcomeUncertain: true },
+                purchase: {
+                  ...previous.purchase,
+                  key,
+                  outcomeUncertain: true,
+                  numericValidation: null,
+                },
               }))
               const request = purchaseRequest(purchase)
               const recorded =
@@ -1113,7 +1148,7 @@ export function PortfolioHoldings({
                 : 'Registrando compra…'}
             </p>
           )}
-          <HoldingFeedback feedback={purchaseFeedback} />
+          <HoldingFeedback feedback={visiblePurchaseFeedback} />
         </form>
       </div>
 
@@ -1129,7 +1164,7 @@ export function PortfolioHoldings({
             ? 'Ocultar formulário de cotação'
             : 'Adicionar cotação manual'}
         </button>
-        {!quoteFormOpen && <HoldingFeedback feedback={quoteFeedback} />}
+        {!quoteFormOpen && <HoldingFeedback feedback={visibleQuoteFeedback} />}
         {quoteFormOpen && (
           <form
             id="wallet-quote-form"
@@ -1214,7 +1249,7 @@ export function PortfolioHoldings({
                   cotação.
                 </p>
               )}
-            <HoldingFeedback feedback={quoteFeedback} />
+            <HoldingFeedback feedback={visibleQuoteFeedback} />
           </form>
         )}
       </div>

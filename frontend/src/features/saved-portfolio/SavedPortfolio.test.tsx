@@ -1626,6 +1626,46 @@ function checkSessionButton() {
 }
 
 describe('private holdings lifecycle', () => {
+  it('isolates a numeric warning by confirmed portfolio and drops it on identity change', async () => {
+    const first = examplePortfolio()
+    const second = { ...first, id: 'wallet-2', name: 'Outra carteira' }
+    const { state, fetchMock } = server([first, second], true, [
+      syntheticPosition,
+    ])
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((path, options) =>
+      path.endsWith('/purchases')
+        ? Promise.resolve(
+            json({ code: 'invalid-holdings-request', field: 'fee' }, 400),
+          )
+        : original(path, options),
+    )
+    const mounted = render(<SavedPortfolio />)
+    await draftPurchase()
+    fireEvent.change(screen.getByLabelText('Taxa (R$)'), {
+      target: { value: '0,001' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar compra' }))
+    await screen.findByText(/até 2 casas decimais/)
+
+    fireEvent.click(screen.getByRole('button', { name: /Outra carteira/ }))
+    await screen.findByText(syntheticPosition.name)
+    expect(screen.getByLabelText('Taxa (R$)')).toHaveValue('')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Carteira fictícia/ }))
+    await screen.findByText(syntheticPosition.name)
+    expect(screen.getByLabelText('Taxa (R$)')).toHaveValue('0,001')
+    expect(screen.getByRole('alert')).toHaveTextContent(/até 2 casas decimais/)
+
+    state.displayName = 'Outro titular fictício'
+    mounted.rerender(<SavedPortfolio active={false} />)
+    mounted.rerender(<SavedPortfolio active />)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await screen.findByText(syntheticPosition.name)
+    expect(screen.getByLabelText('Taxa (R$)')).toHaveValue('')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it.each(['session mismatch', 'transient failure'] as const)(
     'restores only the appropriate drafts after %s during holdings access verification',
     async (outcome) => {
