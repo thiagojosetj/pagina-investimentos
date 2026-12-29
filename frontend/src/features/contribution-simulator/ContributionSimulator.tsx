@@ -645,6 +645,7 @@ export function ContributionSimulator({
       setWalletPortfolios(portfolios)
       setWalletMode(true)
       setSnapshot(null)
+      setAllocations([])
       setSelectedPortfolioId('')
       setIsDemoPreset(false)
       if (requestedPortfolioId) void loadWalletSnapshot(requestedPortfolioId)
@@ -758,6 +759,7 @@ export function ContributionSimulator({
     .find((position) => position.missingQuote)
 
   const enteringWallet = walletLoading && !walletMode
+  const showAllocationFields = !walletMode || allocations.length > 0
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -994,14 +996,16 @@ export function ContributionSimulator({
           </p>
         ) : null}
 
-        <div className="allocation-table-heading" aria-hidden="true">
-          <span>Classe</span>
-          <span>Valor atual</span>
-          <span>Meta</span>
-          <span />
-        </div>
+        {showAllocationFields ? (
+          <div className="allocation-table-heading" aria-hidden="true">
+            <span>Classe</span>
+            <span>Valor atual</span>
+            <span>Meta</span>
+            <span />
+          </div>
+        ) : null}
 
-        <div className="allocation-fields">
+        <div className="allocation-fields" hidden={!showAllocationFields}>
           {allocations.map((allocation, index) => (
             <fieldset
               className="allocation-row"
@@ -1102,37 +1106,39 @@ export function ContributionSimulator({
           ))}
         </div>
 
-        <div className="form-tools">
-          <button
-            className="add-button"
-            disabled={walletLoading || walletMode || allocations.length >= 20}
-            onClick={addAllocation}
-            type="button"
-          >
-            <span aria-hidden="true">+</span> Adicionar classe
-          </button>
-          <p
-            className={
-              targetSummary.isValid
-                ? 'target-total valid'
-                : 'target-total invalid'
-            }
-          >
-            Soma das metas:{' '}
-            <strong>
-              {targetSummary.hasInvalidTarget
-                ? 'valor inválido'
-                : formatTargetTotal(targetSummary.total)}
-            </strong>
-            <span className="target-total-description">
-              {targetSummary.isValid
-                ? 'Metas válidas: somam exatamente 100%.'
-                : targetSummary.hasInvalidTarget
-                  ? 'Meta inválida: use valores entre 0 e 100 com até quatro casas decimais.'
-                  : 'Metas inválidas: a soma deve ser exatamente 100%.'}
-            </span>
-          </p>
-        </div>
+        {showAllocationFields ? (
+          <div className="form-tools">
+            <button
+              className="add-button"
+              disabled={walletLoading || walletMode || allocations.length >= 20}
+              onClick={addAllocation}
+              type="button"
+            >
+              <span aria-hidden="true">+</span> Adicionar classe
+            </button>
+            <p
+              className={
+                targetSummary.isValid
+                  ? 'target-total valid'
+                  : 'target-total invalid'
+              }
+            >
+              Soma das metas:{' '}
+              <strong>
+                {targetSummary.hasInvalidTarget
+                  ? 'valor inválido'
+                  : formatTargetTotal(targetSummary.total)}
+              </strong>
+              <span className="target-total-description">
+                {targetSummary.isValid
+                  ? 'Metas válidas: somam exatamente 100%.'
+                  : targetSummary.hasInvalidTarget
+                    ? 'Meta inválida: use valores entre 0 e 100 com até quatro casas decimais.'
+                    : 'Metas inválidas: a soma deve ser exatamente 100%.'}
+              </span>
+            </p>
+          </div>
+        ) : null}
 
         <div className="contribution-field">
           <label htmlFor="contribution">Quanto você quer aportar?</label>

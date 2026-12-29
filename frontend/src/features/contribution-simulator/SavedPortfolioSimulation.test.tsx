@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ContributionSimulator } from './ContributionSimulator'
 import { simulateContribution } from './api'
+import { createDemoSimulationPreset } from '../portfolio-overview/demoPortfolio'
 import {
   WalletApiError,
   readPortfolios,
@@ -599,6 +600,21 @@ describe('simulator with saved portfolio', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
+  function expectNoWalletAllocations() {
+    expect(
+      screen.queryAllByLabelText(
+        /^(Nome da classe|Valor atual de|Meta percentual de) /,
+      ),
+    ).toHaveLength(0)
+    expect(screen.queryByText(/Soma das metas/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Metas (in)?válidas|Meta inválida/),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    ).toBeDisabled()
+  }
+
   it('shows an empty wallet without sending a simulation', async () => {
     const user = userEvent.setup()
     vi.mocked(readPortfolios).mockResolvedValue([])
@@ -611,11 +627,120 @@ describe('simulator with saved portfolio', () => {
     expect(
       await screen.findByText(/Crie uma carteira na aba Carteira/),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Simular distribuição' }),
-    ).toBeDisabled()
+    expectNoWalletAllocations()
     expect(readSimulationSnapshot).not.toHaveBeenCalled()
     expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it.each(['manual', 'demo'])(
+    'keeps the %s draft separate from the unselected wallet and restores its source',
+    async (source) => {
+      const user = userEvent.setup()
+      vi.mocked(readPortfolios).mockResolvedValue([
+        portfolio('portfolio-one'),
+        { ...portfolio('portfolio-two'), name: 'Segunda carteira' },
+      ])
+      render(
+        <ContributionSimulator
+          initialPreset={
+            source === 'demo' ? createDemoSimulationPreset() : undefined
+          }
+        />,
+      )
+      const contribution = screen.getByLabelText('Quanto você quer aportar?')
+      const sales = screen.getByRole('switch', { name: /Incluir vendas/ })
+      fireEvent.change(screen.getByLabelText('Nome da classe 1'), {
+        target: { value: 'Classe fictícia' },
+      })
+      fireEvent.change(
+        screen.getByLabelText('Valor atual de Classe fictícia'),
+        {
+          target: { value: '875,43' },
+        },
+      )
+      fireEvent.change(
+        screen.getByLabelText('Meta percentual de Classe fictícia'),
+        {
+          target: { value: '31,25' },
+        },
+      )
+      fireEvent.change(contribution, { target: { value: '432,10' } })
+      await user.click(sales)
+      await user.click(
+        screen.getByRole('button', { name: 'Usar minha carteira' }),
+      )
+
+      expect(await screen.findByLabelText('Carteira salva')).toHaveValue('')
+      expect(
+        screen.getByRole('option', { name: 'Segunda carteira' }),
+      ).toBeInTheDocument()
+      expectNoWalletAllocations()
+      expect(screen.queryByText(/caixa hipotético/)).not.toBeInTheDocument()
+      expect(contribution).toHaveValue('432,10')
+      expect(sales).toBeChecked()
+      expect(readSimulationSnapshot).not.toHaveBeenCalled()
+
+      await user.click(
+        screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+      )
+      expect(screen.getByLabelText('Nome da classe 1')).toHaveValue(
+        'Classe fictícia',
+      )
+      expect(
+        screen.getByLabelText('Valor atual de Classe fictícia'),
+      ).toHaveValue('875,43')
+      expect(
+        screen.getByLabelText('Meta percentual de Classe fictícia'),
+      ).toHaveValue('31,25')
+      expect(screen.getByText(/Soma das metas/)).toHaveTextContent(
+        source === 'demo' ? '96,25%' : '91,25%',
+      )
+      if (source === 'demo') {
+        expect(screen.getByText(/caixa hipotético/)).toBeVisible()
+        expect(screen.getByLabelText('Valor atual de Caixa')).toHaveValue(
+          '3000,00',
+        )
+      } else {
+        expect(screen.queryByText(/caixa hipotético/)).not.toBeInTheDocument()
+      }
+      expect(contribution).toHaveValue('432,10')
+      expect(sales).toBeChecked()
+      expect(simulateContribution).not.toHaveBeenCalled()
+    },
+  )
+
+  it('removes the snapshot and target summary when deselecting a saved portfolio', async () => {
+    const user = userEvent.setup()
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+    expect(screen.getAllByLabelText(/^Nome da classe /)).toHaveLength(2)
+    expect(screen.getByLabelText('Meta percentual de Fundos')).toHaveValue(
+      '40,0000',
+    )
+    expect(screen.getByText(/Soma das metas/)).toHaveTextContent('100,00%')
+    await user.selectOptions(screen.getByLabelText('Carteira salva'), '')
+    expect(
+      screen.queryByText(/Fotografia de Carteira fictícia/),
+    ).not.toBeInTheDocument()
+    expectNoWalletAllocations()
+    expect(readSimulationSnapshot).toHaveBeenCalledOnce()
+    expect(simulateContribution).not.toHaveBeenCalled()
+  })
+
+  it('shows guidance without a target summary for a snapshot with no classes', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
+      ...firstSnapshot,
+      classes: [],
+      totalAmount: '0.00',
+      totalUnrealizedResult: '0.00',
+    })
+    render(<ContributionSimulator />)
+    await choosePortfolio(user)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Defina as classes e metas',
+    )
+    expectNoWalletAllocations()
   })
 
   it('loads rounded class values without simulating and restores the manual draft', async () => {
@@ -1112,6 +1237,7 @@ describe('simulator with saved portfolio', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Falha de rede fictícia',
     )
+    expectNoWalletAllocations()
     expect(
       screen.queryByLabelText('Valor atual de Ações'),
     ).not.toBeInTheDocument()
