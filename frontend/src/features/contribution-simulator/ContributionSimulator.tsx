@@ -407,6 +407,10 @@ export function ContributionSimulator({
     [],
   )
 
+  if (!active && !walletLoading && !walletMode && walletError !== null) {
+    setWalletError(null)
+  }
+
   const hideWallet = useEffectEvent(() => {
     if (!quoteReturn.current?.pending) quoteReturn.current = null
     resetWalletMode()

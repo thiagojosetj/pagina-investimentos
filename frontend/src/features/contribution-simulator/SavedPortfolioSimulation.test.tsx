@@ -503,6 +503,67 @@ describe('simulator with saved portfolio', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it.each(['result', 'error'])(
+    'clears the wallet warning across tabs without refreshing or losing the manual %s',
+    async (outcome) => {
+      const user = userEvent.setup()
+      const { rerender } = render(<ContributionSimulator active />)
+      const contribution = screen.getByLabelText('Quanto você quer aportar?')
+      fireEvent.change(contribution, { target: { value: '432,10' } })
+      await user.click(screen.getByRole('switch', { name: /Incluir vendas/ }))
+      if (outcome === 'result') {
+        vi.mocked(simulateContribution).mockResolvedValueOnce({
+          method: 'TARGET_CLASS_REBALANCING_WITH_SIMULATED_SALES_V1',
+          currency: 'BRL',
+          currentTotal: '10000.00',
+          contribution: '432.10',
+          projectedTotal: '10432.10',
+          includeSales: true,
+          allocations: [],
+          disclaimer: 'Simulação fictícia.',
+        })
+      } else {
+        vi.mocked(simulateContribution).mockRejectedValueOnce(
+          new Error('Falha na simulação manual.'),
+        )
+      }
+      await user.click(
+        screen.getByRole('button', { name: 'Simular distribuição' }),
+      )
+      const manualFeedback = await screen.findByText(
+        outcome === 'result'
+          ? 'Equalização por classe'
+          : 'Falha na simulação manual.',
+      )
+      vi.mocked(readSession).mockResolvedValueOnce({
+        authenticated: false,
+        walletAvailable: true,
+        loginMode: 'local',
+      })
+      await user.click(
+        screen.getByRole('button', { name: 'Usar minha carteira' }),
+      )
+      expect(await screen.findByText(/Entre na aba Carteira/)).toBeVisible()
+
+      rerender(<ContributionSimulator active={false} />)
+      rerender(<ContributionSimulator active />)
+
+      expect(
+        screen.queryByText(/Entre na aba Carteira/),
+      ).not.toBeInTheDocument()
+      expect(manualFeedback).toBeVisible()
+      expect(contribution).toHaveValue('432,10')
+      expect(
+        screen.getByRole('switch', { name: /Incluir vendas/ }),
+      ).toBeChecked()
+      expect(simulateContribution).toHaveBeenCalledOnce()
+      expect(readSession).toHaveBeenCalledOnce()
+      expect(readPortfolios).not.toHaveBeenCalled()
+      expect(readSimulationSnapshot).not.toHaveBeenCalled()
+      await choosePortfolio(user)
+    },
+  )
+
   it('clears the wallet warning when simulating the manual draft', async () => {
     const { user } = await tryWalletWithoutSession(false)
     vi.mocked(simulateContribution).mockResolvedValueOnce({
@@ -726,6 +787,29 @@ describe('simulator with saved portfolio', () => {
     await user.click(
       screen.getByRole('button', { name: 'Atualizar fotografia' }),
     )
+    await screen.findByText(/Fotografia de Carteira fictícia/)
+    expect(contribution).toHaveValue('345,00')
+    expect(sales).toBeChecked()
+  })
+
+  it('clears the wallet warning across tabs but preserves pending quote choices and new failures', async () => {
+    const { contribution, sales, openPortfolio, rerender } =
+      await leaveForMissingQuote()
+    vi.mocked(readPortfolios)
+      .mockRejectedValueOnce(new WalletApiError(503, 'Primeira falha.'))
+      .mockRejectedValueOnce(new WalletApiError(503, 'Nova falha.'))
+    openPortfolio()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Primeira falha.',
+    )
+
+    rerender(<ContributionSimulator active={false} />)
+    rerender(<ContributionSimulator active />)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    openPortfolio()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nova falha.')
+    openPortfolio()
     await screen.findByText(/Fotografia de Carteira fictícia/)
     expect(contribution).toHaveValue('345,00')
     expect(sales).toBeChecked()
