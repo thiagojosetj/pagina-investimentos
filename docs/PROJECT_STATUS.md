@@ -13,7 +13,12 @@ Comece com o perfil `simulator` ou `demo` em execução local.
 3. Clique em **Usar minha carteira**. O aviso deve informar que as carteiras salvas estão indisponíveis e que é possível simular manualmente. Confira se as edições permanecem.
 4. Com dados válidos, pressione Enter no botão **Simular distribuição**. O aviso deve desaparecer e o cálculo deve começar. Depois, clique em **Usar minha carteira** e em **Restaurar exemplo**. O aviso deve desaparecer e os valores iniciais devem voltar.
 5. Em **Ativos**, acione **Ver detalhes** duas vezes no mesmo ativo. Nas duas vezes, confira o foco no título do painel.
-6. Abra o simulador no perfil `local-wallet`. Antes de iniciar a sessão, clique em **Usar minha carteira**. A orientação deve ser entrar pela aba **Carteira**.
+
+Para os próximos passos, use `local-wallet` com PostgreSQL.
+
+1. Sem iniciar sessão, altere o aporte e clique em **Simular distribuição**. Após o cálculo, clique em **Usar minha carteira**. Confira a orientação de entrar pela aba **Carteira**. Abra **Ativos** e volte ao simulador. Confira se o aviso desapareceu e se o aporte e o resultado continuam visíveis.
+2. Na aba **Carteira**, escolha **Entrar com usuário fictício** e crie ou selecione uma carteira com classes salvas. No **Simulador**, edite o nome de uma classe e clique em **Usar minha carteira**. Com a lista carregada e sem seleção, confira se as classes e a soma das metas ficam ocultas, sem erro de 0% e com **Simular distribuição** desabilitado.
+3. Em **Carteira salva**, selecione a carteira e confira suas classes e metas. Volte à opção **Escolha uma carteira**. As classes e a soma devem desaparecer e o envio deve ficar bloqueado. Clique em **Voltar ao modo manual** e confira o nome editado.
 
 ### Conferir a Carteira no piloto local
 
