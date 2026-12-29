@@ -262,6 +262,15 @@ Depois do ajuste de foco ao limpar filtros, `npm run check` passou novamente com
 
 Uma falha intermediária de importação/typecheck foi corrigida renomeando o helper para `assetCatalog.ts`, sem colisão de caixa com `AssetExplorer.tsx` no Windows. O Vite deste projeto foi reiniciado após resolver uma referência antiga em cache; API e demais processos foram preservados. Nenhum backend, schema, dependência, autenticação, provedor ou configuração de deploy mudou. PostgreSQL continua pendente para o INC-008B; este incremento ainda não teve push, CI ou deploy.
 
+### Conferir o foco em Ativos após o ajuste local de 29/12/2026
+
+Use uma janela do navegador de 390 × 667 px e repita o roteiro em 1280 × 600 px. A rolagem pode continuar depois que o foco muda.
+
+1. Em **Ativos**, selecione **FIIs**. Use Tab até **Ver detalhes** de `SYN-FII-01`, pressione Enter e confira o foco no título **Detalhes do ativo**.
+2. Pressione End e espere a rolagem parar.
+3. Pressione Shift+Tab duas vezes e Enter em sequência, sem esperar a rolagem entre as teclas. Quando a página parar, confira se o título está visível e com foco. Repita este passo uma vez.
+4. Pressione Tab e logo em seguida Enter ou Espaço em **Fechar detalhes**. Quando a página parar, confira se o botão **Ver detalhes** de `SYN-FII-01` está visível e com foco e se o filtro **FIIs** mantém 2 de 7 ativos.
+
 ## INC-024 — fotografia privada para o simulador
 
 Implementado localmente em 05/12/2026: a carteira salva oferece uma fotografia por classe em um GET autenticado e aditivo. A leitura de metas, posições e cotações compartilha uma transação `REPEATABLE READ`; o valor de classe soma os valores BRL de cada posição já arredondados no backend. Classe sem posição vale zero. Uma posição positiva sem cotação torna a classe incompleta e bloqueia o envio ao simulador, com identificação do ativo. Fonte, data de referência, instante da fotografia e aviso de possível defasagem aparecem na tela. O usuário pode trocar de carteira, atualizar a fotografia e recuperar o rascunho manual. O cálculo continua no POST existente e não grava a simulação.
