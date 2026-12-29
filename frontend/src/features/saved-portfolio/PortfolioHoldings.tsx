@@ -192,6 +192,7 @@ export function PortfolioHoldings({
   const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
   const reading = useRef<AbortController | null>(null)
   const readingClasses = useRef<AbortController | null>(null)
+  const holdingsPanel = useRef<HTMLElement>(null)
   const quotePriceInput = useRef<HTMLInputElement>(null)
   const quotePriceRequest = useRef<{
     assetId: string
@@ -558,16 +559,25 @@ export function PortfolioHoldings({
     if (
       !quoteRequest ||
       quoteRequest.portfolioId !== portfolioId ||
-      handledQuoteRequest.current === quoteRequest.version ||
-      !current ||
-      current.loading ||
-      current.error ||
-      pending
+      handledQuoteRequest.current === quoteRequest.version
+    )
+      return
+    const panel = holdingsPanel.current
+    const focus = document.activeElement
+    // Only the original view with its navigation focus may open a delayed shortcut.
+    const stillRequested =
+      panel &&
+      !panel.closest('[hidden]') &&
+      (focus === document.body || focus === panel.closest('main')) &&
+      current?.error?.status !== 403
+    if (
+      stillRequested &&
+      (!current || current.loading || current.error || pending)
     )
       return
     handledQuoteRequest.current = quoteRequest.version
     onQuoteRequestHandled?.(quoteRequest.version)
-    openRequestedQuote(quoteRequest.assetId)
+    if (stillRequested) openRequestedQuote(quoteRequest.assetId)
   }, [quoteRequest, portfolioId, current, pending, onQuoteRequestHandled])
 
   const { asset, purchase, quote } = draft
@@ -659,6 +669,7 @@ export function PortfolioHoldings({
 
   return (
     <section
+      ref={holdingsPanel}
       className="wallet-panel wallet-holdings"
       aria-labelledby="wallet-holdings-title"
     >

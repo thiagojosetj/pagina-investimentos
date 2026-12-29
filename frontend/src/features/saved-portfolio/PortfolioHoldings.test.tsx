@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SavedPortfolio } from './SavedPortfolio'
 import type {
@@ -353,11 +354,17 @@ function observePriceScroll(mounted: ReturnType<typeof render>) {
   return scrollIntoView
 }
 
-async function startQuoteShortcut(delayed: 'snapshot' | 'positions') {
+async function startQuoteShortcut(
+  delayed: 'snapshot' | 'positions',
+  prepareDraft?: () => void,
+) {
   const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
   const api = server([position, other])
-  const mounted = render(<SavedPortfolio />)
+  const mounted = render(<SavedPortfolio />, {
+    wrapper: ({ children }) => <main tabIndex={-1}>{children}</main>,
+  })
   await screen.findByRole('option', { name: /Ativo sintético/ })
+  prepareDraft?.()
   const scroll = observePriceScroll(mounted)
   const request =
     delayed === 'snapshot' ? api.snapshotRequest : api.positionRequest
@@ -414,6 +421,7 @@ describe('PortfolioHoldings', () => {
   it('reveals the quote price only once when positions arrive after the snapshot', async () => {
     const { scroll, finish } = await startQuoteShortcut('positions')
     await screen.findByText(/Fotografia de Carteira de teste/)
+    screen.getByRole('main').focus()
     expect(scroll).not.toHaveBeenCalled()
     expect(
       screen.queryByLabelText('Preço da cotação (R$)'),
@@ -423,6 +431,96 @@ describe('PortfolioHoldings', () => {
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
     expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
   })
+
+  it('discards a delayed quote shortcut when a class edit has taken focus', async () => {
+    const user = userEvent.setup()
+    const { scroll, finish } = await startQuoteShortcut('positions', () => {
+      fireEvent.click(button('Adicionar cotação manual'))
+      change('Ativo da cotação', 'other-asset')
+      change('Preço da cotação (R$)', '12,50')
+      change('Data e hora da cotação com fuso', quotedAt)
+    })
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    const name = screen.getByLabelText<HTMLInputElement>('Nome da classe 1')
+    name.focus()
+    change('Nome da classe 1', 'Fundo A')
+    name.setSelectionRange(5, 5)
+    await finish()
+
+    expect(name).toHaveFocus()
+    expect(name.selectionStart).toBe(5)
+    expect(name.selectionEnd).toBe(5)
+    await user.keyboard('7')
+    expect(name).toHaveValue('Fundo7 A')
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+
+    name.blur()
+    fireEvent.click(button('Recarregar posições'))
+    await waitFor(() => expect(button('Recarregar posições')).toBeEnabled())
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(button('Adicionar cotação manual'))
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('other-asset')
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue('12,50')
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toHaveValue(quotedAt)
+  })
+
+  it('discards a delayed quote shortcut when the wallet view is hidden', async () => {
+    const { mounted, scroll, finish } = await startQuoteShortcut('positions')
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    mounted.container.hidden = true
+    await finish()
+    mounted.container.hidden = false
+
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    fireEvent.click(button('Recarregar posições'))
+    await waitFor(() => expect(button('Recarregar posições')).toBeEnabled())
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 503, movedFocus: false, opens: true },
+    { status: 503, movedFocus: true, opens: false },
+    { status: 403, movedFocus: false, opens: false },
+  ])(
+    'resumes a delayed quote only after a recoverable positions failure with unchanged focus ($status, moved focus: $movedFocus)',
+    async ({ status, movedFocus, opens }) => {
+      const api = server()
+      const mounted = render(<SavedPortfolio />)
+      await screen.findByRole('option', { name: /Ativo sintético/ })
+      const scroll = observePriceScroll(mounted)
+      api.positionRequest.mockResolvedValueOnce(Response.json({}, { status }))
+      requestQuote(mounted, assetId)
+      expect(await screen.findByRole('alert')).toHaveTextContent('Posições.')
+      expect(scroll).not.toHaveBeenCalled()
+
+      const retry = button('Recarregar posições')
+      if (movedFocus) retry.focus()
+      fireEvent.click(retry)
+      await waitFor(() => expect(retry).toBeEnabled())
+      if (opens) {
+        expect(
+          await screen.findByLabelText('Preço da cotação (R$)'),
+        ).toHaveFocus()
+        expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+      } else {
+        expect(
+          screen.queryByLabelText('Preço da cotação (R$)'),
+        ).not.toBeInTheDocument()
+        expect(scroll).not.toHaveBeenCalled()
+      }
+    },
+  )
 
   it.each(['tab', 'return', 'asset', 'close', 'reload', 'unmount'])(
     'leaves later navigation alone when the delayed quote snapshot arrives after %s',
