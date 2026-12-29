@@ -141,6 +141,19 @@ function assetLabel(asset: PortfolioPosition) {
   return asset.code ? `${asset.name} · ${asset.code}` : asset.name
 }
 
+function isEmptyPurchase(purchase: HoldingsDraft['purchase']) {
+  return (
+    purchase.movementType === 'purchase' &&
+    purchase.assetId === '' &&
+    purchase.tradeDate === '' &&
+    purchase.quantity === '' &&
+    purchase.unitPrice === '' &&
+    purchase.fee === '' &&
+    purchase.key === null &&
+    !purchase.outcomeUncertain
+  )
+}
+
 function HoldingFeedback({ feedback }: { feedback: Feedback }) {
   if (!feedback) return null
   return 'error' in feedback ? (
@@ -582,9 +595,9 @@ export function PortfolioHoldings({
         updateDraft((previous) => ({
           ...previous,
           asset: emptyHoldingsDraft.asset,
-          purchase: previous.purchase.assetId
-            ? previous.purchase
-            : { ...previous.purchase, assetId: created.id, key: null },
+          purchase: isEmptyPurchase(previous.purchase)
+            ? { ...previous.purchase, assetId: created.id }
+            : previous.purchase,
         }))
       return 'Ativo cadastrado.'
     })

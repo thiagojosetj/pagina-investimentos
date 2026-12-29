@@ -308,6 +308,24 @@ async function fillPurchase() {
   change('Taxa (R$)', '2,00')
 }
 
+async function registerAnotherAsset(api: ReturnType<typeof server>) {
+  const created = {
+    name: 'Novo ativo',
+    code: null,
+    allocationClassId: 'class-b',
+    allocationClassName: 'Classe B',
+  }
+  api.assetRequest.mockImplementationOnce(async () => {
+    const id = 'new-asset'
+    api.setPositions([position, { ...emptyPosition, ...created, assetId: id }])
+    return Response.json({ ...created, id }, { status: 201 })
+  })
+  change('Nome do ativo', created.name)
+  change('Classe do ativo', created.allocationClassId)
+  fireEvent.click(button('Cadastrar ativo'))
+  await screen.findByRole('heading', { name: /Novo ativo/ })
+}
+
 function requestQuote(
   mounted: ReturnType<typeof render>,
   requestedAsset: string,
@@ -1608,11 +1626,105 @@ describe('PortfolioHoldings', () => {
       ),
     ).toBe(true)
     expect(within(holdings).getByText('Sem posição')).toBeVisible()
+    expect(screen.getByLabelText('Ativo da compra')).toHaveValue(assetId)
     expect(
       within(holdings)
         .getByText('Resultado não realizado estimado')
         .closest('div'),
     ).toHaveTextContent('R$ 0,00')
+  })
+
+  it.each(['purchase', 'sale'] as const)(
+    'requires an explicit asset for a filled %s after registering another asset',
+    async (type) => {
+      const api = server()
+      render(<SavedPortfolio />)
+      await screen.findByRole('option', { name: /Ativo sintético/ })
+      const label = type === 'purchase' ? 'compra' : 'venda'
+      change('Tipo de movimentação', type)
+      change(`Data da ${label}`, tradeDate)
+      change('Quantidade', '3')
+      change('Preço unitário (R$)', '20,00')
+      change('Taxa (R$)', '2,00')
+      await registerAnotherAsset(api)
+
+      expect(screen.getByLabelText(`Ativo da ${label}`)).toHaveValue('')
+      expect(screen.getByLabelText('Tipo de movimentação')).toHaveValue(type)
+      expect(screen.getByLabelText(`Data da ${label}`)).toHaveValue(tradeDate)
+      expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+      expect(screen.getByLabelText('Preço unitário (R$)')).toHaveValue('20,00')
+      expect(screen.getByLabelText('Taxa (R$)')).toHaveValue('2,00')
+      expect(button(`Registrar ${label}`)).toBeDisabled()
+      expect(api.purchaseRequest).not.toHaveBeenCalled()
+      expect(api.saleRequest).not.toHaveBeenCalled()
+
+      change(`Ativo da ${label}`, assetId)
+      fireEvent.click(button(`Registrar ${label}`))
+      await screen.findByText(/(Compra|Venda) registrada/)
+      const request =
+        type === 'purchase' ? api.purchaseRequest : api.saleRequest
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(request.mock.calls[0][0].body))).toEqual({
+        tradeDate,
+        quantity: '3',
+        unitPrice: '20.00',
+        fee: '2.00',
+      })
+    },
+  )
+
+  it.each([
+    ['Data da compra', tradeDate],
+    ['Quantidade', '1'],
+    ['Preço unitário (R$)', '1,00'],
+    ['Taxa (R$)', '0'],
+    ['Tipo de movimentação', 'sale'],
+  ])(
+    'keeps the asset unassigned after registering another asset when only %s was changed',
+    async (field, value) => {
+      const api = server()
+      render(<SavedPortfolio />)
+      await screen.findByRole('option', { name: /Ativo sintético/ })
+      change(field, value)
+      await registerAnotherAsset(api)
+      expect(screen.getByLabelText(field)).toHaveValue(value)
+      expect(screen.getByLabelText(/Ativo da (compra|venda)/)).toHaveValue('')
+    },
+  )
+
+  it('keeps an existing selection when registering another asset before entering amounts', async () => {
+    const api = server()
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    change('Ativo da compra', assetId)
+    await registerAnotherAsset(api)
+    expect(screen.getByLabelText('Ativo da compra')).toHaveValue(assetId)
+  })
+
+  it('keeps a pending purchase retry and quote draft when registering another asset', async () => {
+    const api = server()
+    api.purchaseRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    render(<SavedPortfolio />)
+    await fillPurchase()
+    fireEvent.click(button('Registrar compra'))
+    await screen.findByText(/Resultado incerto/)
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10,50')
+    change('Data e hora da cotação com fuso', quotedAt)
+    await registerAnotherAsset(api)
+
+    expect(screen.getByLabelText('Ativo da compra')).toHaveValue(assetId)
+    expect(screen.getByLabelText('Ativo da compra')).toBeDisabled()
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue('10,50')
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toHaveValue(quotedAt)
+    expect(api.quoteRequest).not.toHaveBeenCalled()
+    fireEvent.click(button('Registrar compra'))
+    await screen.findByText(/Compra registrada/)
+    expectSameRetry(api.purchaseRequest.mock.calls)
   })
 
   it.each([
