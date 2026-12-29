@@ -1,8 +1,8 @@
 # Status do projeto
 
-## Entrada de dados e navegação em revisão
+## Entrada de dados e navegação
 
-Estes ajustes podem ser conferidos na versão local. A demonstração pública continua sem contas ou carteiras salvas. Sua versão depende da última publicação no Render.
+Os PRs #61, #62 e #63 integraram à `main` correções na entrada de valores, na navegação por teclado e na recuperação de rascunhos. O roteiro também cobre ajustes locais do simulador manual e da Carteira. A demonstração pública continua sem contas ou carteiras salvas. Sua versão depende da última publicação no Render.
 
 ### Conferir o simulador e a aba Ativos
 
@@ -17,11 +17,23 @@ Comece com o perfil `simulator` ou `demo` em execução local.
 7. Com a janela de 1.100 px de largura, digite `999999999999999,99` no valor atual de **Ações** e no aporte. Mantenha as demais classes e simule novamente. O **Total projetado** deve mostrar R$ 2.000.000.000.035.999,98 por inteiro.
 8. Repita com e sem **Incluir vendas para equalizar classes** em larguras de 1.100, 622 e 320 px. Confira se os três rótulos e valores aparecem sem cortes, inclusive os centavos. Verifique as bordas do painel mesmo que a página não tenha rolagem horizontal.
 
+### Selecionar uma carteira no simulador
+
 Para os próximos passos, use `local-wallet` com PostgreSQL.
 
 1. Sem iniciar sessão, altere o aporte e clique em **Simular distribuição**. Após o cálculo, clique em **Usar minha carteira**. Confira a orientação de entrar pela aba **Carteira**. Abra **Ativos** e volte ao simulador. Confira se o aviso desapareceu e se o aporte e o resultado continuam visíveis.
-2. Na aba **Carteira**, escolha **Entrar com usuário fictício** e crie ou selecione uma carteira com classes salvas. No **Simulador**, edite o nome de uma classe e clique em **Usar minha carteira**. Com a lista carregada e sem seleção, confira se as classes e a soma das metas ficam ocultas, sem erro de 0% e com **Simular distribuição** desabilitado.
-3. Em **Carteira salva**, selecione a carteira e confira suas classes e metas. Volte à opção **Escolha uma carteira**. As classes e a soma devem desaparecer e o envio deve ficar bloqueado. Clique em **Voltar ao modo manual** e confira o nome editado.
+2. Na aba **Carteira**, escolha **Entrar com usuário fictício**. Se a lista estiver vazia, [confira o nome da primeira carteira](#conferir-o-nome-da-primeira-carteira) antes de criá-la.
+3. Crie ou selecione uma carteira com classes salvas. No **Simulador**, edite o nome de uma classe e clique em **Usar minha carteira**. Com a lista carregada e sem seleção, confira se as classes e a soma das metas ficam ocultas, sem erro de 0% e com **Simular distribuição** desabilitado.
+4. Em **Carteira salva**, selecione a carteira e confira suas classes e metas. Volte à opção **Escolha uma carteira**. As classes e a soma devem desaparecer e o envio deve ficar bloqueado. Clique em **Voltar ao modo manual** e confira o nome editado.
+
+### Conferir o nome da primeira carteira
+
+1. Com a sessão fictícia aberta e a lista vazia, digite `Primeiro cenário` em **Nome da nova carteira**. Abra **Ativos** e volte à aba **Carteira** sem clicar em **Criar carteira**.
+2. Enquanto aparecer **Verificando sua sessão…**, o campo fica oculto. O nome só deve reaparecer depois que a aplicação confirmar a mesma sessão local e a lista ainda vazia. Navegar entre as abas não grava o nome.
+3. Repita o primeiro passo com uma falha na consulta da lista. Digite o nome antes de cada tentativa. Restaure a consulta e clique em **Verificar sessão e tentar novamente**. Após HTTP 503, o nome só deve voltar com a mesma confirmação. Após HTTP 403 ou 404, o campo deve voltar vazio.
+4. Digite o nome, clique em **Sair** e entre novamente com o usuário fictício. Confira o campo vazio e retome o [passo 3 da seleção de carteira no simulador](#selecionar-uma-carteira-no-simulador).
+
+Os testes da interface simulam essas falhas e os atrasos na abertura da cotação. Para repeti-los, execute na pasta `frontend` o comando `npm run test:run -- src/features/saved-portfolio/SavedPortfolio.test.tsx src/features/saved-portfolio/PortfolioHoldings.test.tsx`.
 
 ### Conferir a Carteira no piloto local
 
@@ -34,6 +46,26 @@ Use `local-wallet` com PostgreSQL, a identidade fictícia e uma carteira de test
 5. Com 21 registros do mesmo tipo em um ativo, use Tab e Enter para avançar e voltar no histórico. O botão que oculta o histórico deve ficar visível e com foco em cada troca. Repita no outro histórico.
 6. No **Simulador**, anote o aporte manual. Com uma conexão lenta, clique em **Usar minha carteira** e abra **Ativos** durante a consulta. Ao voltar ao simulador, confira se o rascunho continua editável e se a resposta tardia mantém os dados intactos.
 7. Selecione uma carteira com uma posição positiva sem preço. Altere o aporte e a opção de vendas, use o atalho para lançar a cotação e volte por **Simular aporte com esta carteira**. Confira as duas escolhas. Edite o aporte, clique em **Atualizar fotografia** e confira que a edição prevalece. **Voltar ao modo manual** deve recuperar o aporte anotado.
+
+### Conferir nomes longos e foco ao lançar uma cotação
+
+1. Crie uma carteira com um nome de 100 letras sem espaços. Cadastre nela um ativo com um nome de 120 letras sem espaços. Registre a compra de uma unidade a R$ 10,00 com a data de hoje e deixe a posição sem cotação.
+2. Clique em **Simular aporte com esta carteira**. Em uma janela de 320 px de largura, confira se o título da fotografia, a posição, o aviso e o botão **Lançar cotação de … na Carteira** cabem no cartão com os nomes completos. Repita em uma janela larga e nos dois temas.
+3. Acione o atalho de cotação com a leitura das posições terminando antes da fotografia por classe. **Preço da cotação (R$)** deve receber o foco e continuar visível quando a fotografia chegar. Repita e pressione Tab antes da chegada. O foco deve ficar em **Data e hora da cotação com fuso**.
+4. Repita com a fotografia pronta antes das posições. Enquanto aguarda, edite o nome da **Classe 1**. Quando as posições chegarem, digite mais uma letra. Ela deve entrar no nome, na posição do cursor, sem deslocar a página para o preço.
+
+### Conferir avisos de precisão ao voltar à Carteira
+
+1. Em **Ativo da compra**, selecione um ativo com pelo menos uma unidade em carteira. Informe a data de hoje, uma unidade e preço de R$ 10,00. Em **Taxa (R$)**, digite `0,001` e clique em **Registrar compra**. Confira o limite de duas casas decimais.
+2. Em **Adicionar cotação manual**, selecione o ativo, informe `2,123456789` em **Preço da cotação (R$)** e uma data passada com fuso, como `2026-11-10T15:00:00-03:00`. Clique em **Registrar cotação** e confira o limite de oito casas.
+3. Abra **Ativos** e volte à aba **Carteira**. Após a confirmação do acesso à mesma carteira, confira os dois valores rejeitados e seus avisos. Corrija a taxa para `0,01`. Só o aviso da taxa deve desaparecer. Corrija o preço para `2,12` e confira se o segundo aviso desaparece.
+4. Em **Tipo de movimentação**, escolha **Venda**. Digite `0,001` novamente na taxa e clique em **Registrar venda**. Troque de aba e volte à mesma carteira para conferir a taxa e o aviso.
+
+### Distinguir ativos com o mesmo nome
+
+1. Em outra carteira, cadastre em **Ações** os nomes `Café` e `Café` sem código. Na segunda grafia, o `e` vem seguido do acento agudo combinante (U+0301). Cadastre também `Café` com o código `ZXQA4`. Compre uma unidade de um ativo sem código e duas do outro. Deixe ambos sem cotação.
+2. Compare **Ativo da compra**, **Ativo da venda** e **Ativo da cotação**. Os dois ativos sem código devem ter referências distintas. Em **Posições**, confira as mesmas referências em **Ver movimentações** e **Ver cotações**. Abra os históricos de movimentações e compare as quantidades. O código `ZXQA4` já identifica o terceiro ativo.
+3. Clique em **Simular aporte com esta carteira**. Confira os nomes e as referências na fotografia. O aviso e o botão devem identificar a primeira posição sem preço. Use o atalho, confira o ativo selecionado, registre uma cotação válida e volte por **Simular aporte com esta carteira**. O aviso e o botão devem apontar para o segundo ativo.
 
 ## Carteira privada na `main` em 16/12/2026
 
