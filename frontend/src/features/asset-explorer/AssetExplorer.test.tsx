@@ -190,14 +190,17 @@ describe('AssetExplorer', () => {
 
   it('supports activating details and closing them using the keyboard', async () => {
     const user = userEvent.setup()
+    vi.stubGlobal('scrollTo', vi.fn())
     render(<AssetExplorer />)
     const trigger = screen.getByRole('button', {
       name: 'Ver detalhes de SYN-CDB-01',
     })
     trigger.focus()
     await user.keyboard('{Enter}')
-    const close = screen.getByRole('button', { name: 'Fechar detalhes' })
-    close.focus()
+    await user.tab()
+    expect(
+      screen.getByRole('button', { name: 'Fechar detalhes' }),
+    ).toHaveFocus()
     await user.keyboard(' ')
 
     expect(trigger).toHaveFocus()
