@@ -103,6 +103,8 @@ Quando o total avaliado é positivo, a participação atual de cada classe é `v
 
 Ao entrar pelo botão **Usar minha carteira** ou pelo atalho **Simular aporte com esta carteira**, o simulador bloqueia temporariamente a edição do rascunho manual, a restauração do exemplo e o envio enquanto consulta o acesso e a lista de carteiras. Se essa consulta falhar, a edição volta a ficar disponível com os mesmos dados. Abrir outra aba da aplicação durante a consulta cancela a espera e impede que uma resposta tardia substitua o rascunho.
 
+Quando o ambiente não oferece carteiras salvas, como no perfil `demo`, **Usar minha carteira** informa a indisponibilidade e orienta a simular manualmente. O rascunho continua editável. Enviar a simulação manual ou escolher **Restaurar exemplo** remove o aviso. Em ambientes com carteiras habilitadas, quem ainda não iniciou uma sessão recebe a orientação de entrar pela aba **Carteira**.
+
 O usuário escolhe a carteira e pode atualizar a fotografia. O simulador avisa sobre possível defasagem das cotações manuais. O cálculo por classe não grava o resultado nem altera a carteira. **Voltar ao modo manual** recupera o rascunho anterior. Ao sair do simulador, a fotografia privada deixa de aparecer. Classes históricas com nome acima de 60 caracteres e totais acima do limite monetário da API precisam de correção na Carteira. A interface aponta a classe sem truncar nomes ou valores.
 
 Ao abrir a Carteira pelo atalho de cotação, o usuário só vê os rascunhos em memória após a confirmação da mesma sessão e do acesso à carteira. Se a verificação falhar temporariamente, é possível tentar novamente. A troca de carteira pede confirmação antes de descartar metas em edição. Compras, vendas e cotações sem confirmação preservam os dados e a chave de reenvio enquanto a página estiver aberta.
@@ -145,7 +147,9 @@ A intenção de lançar para web e celular foi reforçada em 13 de setembro de 2
 - de 1 a 20 classes com identificador, nome, valor atual e percentual-alvo;
 - metas entre `0.0000%` e `100.0000%`, cuja soma deve ser exatamente `100.0000%`.
 
-Quando o usuário pressiona Enter ou sai de um campo monetário, o simulador completa os centavos de valores válidos. O formato brasileiro admite grupos de três dígitos separados por ponto antes da vírgula decimal, como em `1.234,56`. Separadores mal posicionados e espaços entre dígitos permanecem visíveis para validação. Na meta percentual, Enter preserva o texto digitado e o foco no campo. Nenhuma dessas ações envia a simulação.
+Quando o usuário pressiona Enter ou sai de um campo monetário, o simulador completa os centavos de valores válidos. O formato brasileiro admite grupos de três dígitos separados por ponto antes da vírgula decimal, como em `1.234,56`. Separadores mal posicionados e espaços entre dígitos permanecem visíveis para validação.
+
+Em classes existentes ou novas, Enter no nome ou na meta percentual preserva o texto e o foco no campo. Tab leva o foco do nome ao valor atual. Essas ações de edição não enviam a simulação. O envio ocorre ao clicar em **Simular distribuição** ou pressionar Enter com o foco no botão.
 
 ### Representação e contrato
 

@@ -208,7 +208,7 @@ Content-Type: application/json
 }
 ```
 
-Os decimais no JSON são strings com ponto. No simulador, `1234.56`, `1234,56` e `1.234,56` representam o mesmo valor. Uma entrada como `1.2,34` permanece visível para correção. Pressionar Enter em uma meta percentual mantém o foco no campo. Use **Simular distribuição** para enviar os dados.
+Os decimais no JSON são strings com ponto. No simulador, `1234.56`, `1234,56` e `1.234,56` representam o mesmo valor. Uma entrada como `1.2,34` permanece visível para correção. No nome da classe ou na meta percentual, Enter mantém o texto e o foco no campo. Para enviar, clique em **Simular distribuição** ou pressione Enter com o foco nesse botão.
 
 A opção **Incluir vendas para equalizar classes** permite simular compras e vendas monetárias entre classes. Ela começa desmarcada. Com a carteira de exemplo e aporte de R$ 500,00, simula R$ 600,00 de vendas e R$ 1.100,00 de compras para chegar às metas sobre R$ 10.500,00. Aporte zero também é permitido.
 
