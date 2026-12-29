@@ -224,7 +224,10 @@ export function PortfolioHoldings({
         : undefined
     const className = localName ?? position.allocationClassName
     const optionLabel = `${name} · ${className}`
-    const collisionKey = optionLabel.replace(/\s+/g, ' ').trim()
+    const collisionKey = optionLabel
+      .normalize('NFC')
+      .replace(/\s+/g, ' ')
+      .trim()
     labelCounts.set(collisionKey, (labelCounts.get(collisionKey) ?? 0) + 1)
     return { position, name, className, optionLabel, collisionKey }
   })

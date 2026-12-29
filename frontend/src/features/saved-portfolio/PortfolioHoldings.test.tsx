@@ -1820,6 +1820,95 @@ describe('PortfolioHoldings', () => {
     }
   })
 
+  it('distinguishes canonically equivalent asset labels while keeping the original names', async () => {
+    const snapshot = structuredClone(roundedSnapshot)
+    const assets = snapshot.classes[0]!.positions
+    assets[0]!.name = 'Café'
+    assets[1]!.name = 'Cafe\u0301'
+    const api = server(
+      assets.map((asset) => ({
+        ...position,
+        ...asset,
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+        totalCost: '1.00',
+        averagePrice: '2.00',
+        latestQuote: {
+          ...quote,
+          assetId: asset.assetId,
+          unitPrice: '0.02',
+          quotedAt: asset.quotedAt!,
+          receivedAt: snapshot.capturedAt,
+        },
+      })),
+    )
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(snapshot))
+    render(<SavedPortfolio />)
+    await screen.findByRole('heading', { name: 'Café' })
+
+    function checkOptions(label: string) {
+      const menu = within(screen.getByLabelText(label))
+      for (const asset of assets) {
+        const name = `${asset.name} · Classe A · Referência ${asset.assetId}`
+        expect(menu.getByRole('option', { name })).toHaveValue(asset.assetId)
+      }
+    }
+    checkOptions('Ativo da compra')
+    change('Tipo de movimentação', 'sale')
+    checkOptions('Ativo da venda')
+
+    for (const asset of assets) {
+      const id = `Referência ${asset.assetId}`
+      const label = `${asset.name} · Classe A · ${id}`
+      const row = within(
+        screen.getByText(id, { selector: 'li p' }).closest('li')!,
+      )
+      expect(row.getByRole('heading').textContent).toBe(asset.name)
+      for (const action of ['Ver cotações', 'Ver movimentações']) {
+        expect(
+          row.getByRole('button', { name: `${action} de ${label}` }),
+        ).toBeVisible()
+      }
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: `Atualizar cotação de ${label}`,
+        }),
+      )
+      expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(
+        asset.assetId,
+      )
+    }
+    checkOptions('Ativo da cotação')
+  })
+
+  it('omits references when accents, codes or classes distinguish asset labels', async () => {
+    const first = { ...position, name: 'Café', code: null }
+    server([
+      first,
+      { ...first, assetId: 'plain', name: 'Cafe' },
+      { ...first, assetId: 'coded', code: 'CAF' },
+      {
+        ...first,
+        assetId: 'other-class',
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+      },
+    ])
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: 'Café · Classe B' })
+    const menu = within(screen.getByLabelText('Ativo da compra'))
+    expect(menu.getByRole('option', { name: 'Cafe · Classe B' })).toHaveValue(
+      'plain',
+    )
+    expect(
+      menu.getByRole('option', { name: 'Café · CAF · Classe B' }),
+    ).toHaveValue('coded')
+    expect(menu.getByRole('option', { name: 'Café · Classe A' })).toHaveValue(
+      'other-class',
+    )
+    expect(screen.queryByText(/^Referência /)).not.toBeInTheDocument()
+  })
+
   it('uses class names returned by a reload after another tab renames and creates classes', async () => {
     const { setPositions } = server()
     render(<SavedPortfolio />)
