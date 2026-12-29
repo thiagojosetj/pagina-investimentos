@@ -1034,9 +1034,16 @@
   padding: 1rem;
   border: 1px solid var(--border, #a5b7af);
   border-radius: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .simulator-wallet-snapshot ul {
   margin-bottom: 0;
   padding-left: 1.25rem;
+}
+
+.simulator-wallet-snapshot button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: inherit;
 }
