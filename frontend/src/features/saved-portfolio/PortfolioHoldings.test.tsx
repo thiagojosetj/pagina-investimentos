@@ -338,6 +338,42 @@ function requestQuote(
   )
 }
 
+const quoteScroll = {
+  behavior: 'instant',
+  block: 'center',
+  inline: 'nearest',
+}
+
+function observePriceScroll(mounted: ReturnType<typeof render>) {
+  const scrollIntoView = vi.fn()
+  mounted.container.addEventListener('focusin', (event) => {
+    const price = mounted.queryByLabelText('Preço da cotação (R$)')
+    if (price && event.target === price) price.scrollIntoView = scrollIntoView
+  })
+  return scrollIntoView
+}
+
+async function startQuoteShortcut(delayed: 'snapshot' | 'positions') {
+  const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+  const api = server([position, other])
+  const mounted = render(<SavedPortfolio />)
+  await screen.findByRole('option', { name: /Ativo sintético/ })
+  const scroll = observePriceScroll(mounted)
+  const request =
+    delayed === 'snapshot' ? api.snapshotRequest : api.positionRequest
+  const respond = request.getMockImplementation()!
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  request.mockImplementationOnce(async (options) => {
+    await gate
+    return respond(options)
+  })
+  requestQuote(mounted, assetId)
+  return { mounted, scroll, finish: () => act(async () => release()) }
+}
+
 function expectSameRetry(calls: [RequestInit][]) {
   expect(calls).toHaveLength(2)
   const [[first], [retry]] = calls
@@ -353,6 +389,71 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('reveals the quote price immediately and realigns it once when the snapshot arrives', async () => {
+    const { scroll, finish } = await startQuoteShortcut('snapshot')
+    const price = await screen.findByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    expect(screen.getByText(/Atualizando valores por classe/)).toBeVisible()
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+    const focus = vi.spyOn(price, 'focus')
+    change('Preço da cotação (R$)', '18,75')
+    await finish()
+    expect(screen.getByText(/Fotografia de Carteira de teste/)).toBeVisible()
+    expect(price).toHaveFocus()
+    expect(price).toHaveValue('18,75')
+    expect(focus).not.toHaveBeenCalled()
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(scroll).toHaveBeenLastCalledWith(quoteScroll)
+
+    fireEvent.click(button('Atualizar fotografia'))
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  it('reveals the quote price only once when positions arrive after the snapshot', async () => {
+    const { scroll, finish } = await startQuoteShortcut('positions')
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    await finish()
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+  })
+
+  it.each(['tab', 'return', 'asset', 'close', 'reload', 'unmount'])(
+    'leaves later navigation alone when the delayed quote snapshot arrives after %s',
+    async (action) => {
+      const { mounted, scroll, finish } = await startQuoteShortcut('snapshot')
+      const price = await screen.findByLabelText('Preço da cotação (R$)')
+      expect(price).toHaveFocus()
+      if (action === 'tab' || action === 'return') {
+        screen.getByLabelText('Data e hora da cotação com fuso').focus()
+        if (action === 'return') price.focus()
+      } else if (action === 'asset') {
+        change('Ativo da cotação', 'other-asset')
+      } else if (action === 'close') {
+        fireEvent.click(button('Ocultar formulário de cotação'))
+        fireEvent.click(button('Adicionar cotação manual'))
+        screen.getByLabelText('Preço da cotação (R$)').focus()
+      } else if (action === 'reload') {
+        fireEvent.click(button('Recarregar posições'))
+        await screen.findByText(/Fotografia de Carteira de teste/)
+      } else {
+        mounted.unmount()
+      }
+      const active = document.activeElement
+      const focus = vi.spyOn(price, 'focus')
+      await finish()
+      expect(document.activeElement).toBe(active)
+      expect(focus).not.toHaveBeenCalled()
+      expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+    },
+  )
+
   it('offers a focused quote update for each positive quoted asset but not a zero position', async () => {
     const api = server([
       {
@@ -412,7 +513,8 @@ describe('PortfolioHoldings', () => {
         ],
       }),
     )
-    render(<SavedPortfolio />)
+    const mounted = render(<SavedPortfolio />)
+    const scroll = observePriceScroll(mounted)
     const overview = await screen.findByRole('region', {
       name: 'Valor por classe',
     })
@@ -422,7 +524,17 @@ describe('PortfolioHoldings', () => {
     await waitFor(() => expect(firstUpdate).toBeEnabled())
     fireEvent.click(firstUpdate)
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('asset-one')
-    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    const price = screen.getByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+    const focus = vi.spyOn(price, 'focus')
+    change('Preço da cotação (R$)', '15,50')
+    firstUpdate.focus()
+    fireEvent.click(firstUpdate)
+    expect(price).toHaveFocus()
+    expect(price).toHaveValue('15,50')
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+    expect(scroll).toHaveBeenCalledTimes(2)
     fireEvent.click(
       within(overview).getByRole('button', {
         name: 'Atualizar cotação de Ativo igual · Classe A · Referência asset-two',
@@ -430,6 +542,8 @@ describe('PortfolioHoldings', () => {
     )
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('asset-two')
     expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(scroll).toHaveBeenCalledTimes(3)
+    expect(scroll).toHaveBeenLastCalledWith(quoteScroll)
     expect(
       within(overview).queryByRole('button', {
         name: 'Atualizar cotação de Zerado',
@@ -1221,6 +1335,33 @@ describe('PortfolioHoldings', () => {
     fireEvent.click(button('Tentar registrar cotação novamente'))
     expect(await screen.findByText('Cotação registrada.')).toBeVisible()
     expectSameRetry(api.quoteRequest.mock.calls)
+  })
+
+  it('does not target a locked price when a quote shortcut returns to a pending retry', async () => {
+    const api = server()
+    api.quoteRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    const mounted = render(<SavedPortfolio />)
+    const scroll = observePriceScroll(mounted)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/confirmar a cotação/i)
+
+    requestQuote(mounted, assetId)
+    await screen.findByText(/Reenvie os mesmos dados/)
+    const retry = button('Tentar registrar cotação novamente')
+    await waitFor(() => expect(retry).toBeEnabled())
+    const price = screen.getByLabelText('Preço da cotação (R$)')
+    expect(price).toBeDisabled()
+    expect(price).not.toHaveFocus()
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(retry)
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    expectSameRetry(api.quoteRequest.mock.calls)
+    expect(scroll).not.toHaveBeenCalled()
   })
 
   it('locks an uncertain quote and retries the same facts and key after a network failure', async () => {

@@ -193,7 +193,10 @@ export function PortfolioHoldings({
   const reading = useRef<AbortController | null>(null)
   const readingClasses = useRef<AbortController | null>(null)
   const quotePriceInput = useRef<HTMLInputElement>(null)
-  const focusQuotePrice = useRef(false)
+  const quotePriceRequest = useRef<{
+    assetId: string
+    afterSnapshot?: AbortSignal
+  } | null>(null)
   const mutation = useRef<AbortController | null>(null)
   const latestClassSnapshotVersion = useRef(portfolioVersion)
   const handledQuoteRequest = useRef<number | null>(null)
@@ -337,11 +340,36 @@ export function PortfolioHoldings({
   const loadSelectedPortfolio = useEffectEvent(loadPositions)
   const loadSelectedClassSnapshot = useEffectEvent(loadClassSnapshot)
   useLayoutEffect(() => {
-    if (quoteFormOpen && focusQuotePrice.current) {
-      quotePriceInput.current?.focus()
-      focusQuotePrice.current = false
+    const request = quotePriceRequest.current
+    if (!request) return
+    const price = quotePriceInput.current
+    if (
+      !quoteFormOpen ||
+      !price ||
+      price.disabled ||
+      draft.quote.assetId !== request.assetId ||
+      request.afterSnapshot?.aborted
+    ) {
+      quotePriceRequest.current = null
+      return
     }
-  }, [quoteFormOpen, draft.quote.assetId])
+    if (request.afterSnapshot && currentClassSnapshot?.loading) return
+    quotePriceRequest.current = null
+    if (!request.afterSnapshot) price.focus({ preventScroll: true })
+    if (document.activeElement !== price) return
+    price.scrollIntoView?.({
+      behavior: 'instant',
+      block: 'center',
+      inline: 'nearest',
+    })
+    // The in-flight class snapshot can push the form below the viewport.
+    if (currentClassSnapshot?.loading && readingClasses.current) {
+      quotePriceRequest.current = {
+        assetId: request.assetId,
+        afterSnapshot: readingClasses.current.signal,
+      }
+    }
+  }, [quoteFormOpen, draft.quote, currentClassSnapshot])
   useEffect(() => {
     loadSelectedPortfolio()
   }, [portfolioId])
@@ -502,10 +530,9 @@ export function PortfolioHoldings({
   }
 
   function openQuoteFor(assetId: string) {
-    focusQuotePrice.current = quotePriceInput.current === null
+    quotePriceRequest.current = { assetId }
     selectQuoteAsset(assetId)
     setQuoteFormOpen(true)
-    quotePriceInput.current?.focus()
   }
 
   const openRequestedQuote = useEffectEvent((assetId: string) => {
@@ -1127,6 +1154,9 @@ export function PortfolioHoldings({
                   disabled={quote.outcomeUncertain}
                   inputMode="decimal"
                   required
+                  onBlur={() => {
+                    quotePriceRequest.current = null
+                  }}
                   onChange={(event) =>
                     editQuote({ unitPrice: event.target.value })
                   }
