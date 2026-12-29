@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MovementHistory } from './MovementHistory'
 import { readMovements, WalletApiError } from './api'
@@ -123,7 +124,60 @@ describe('movement history', () => {
     expect(read).toHaveBeenCalledTimes(2)
   })
 
-  it('shows empty state and allows retry after error', async () => {
+  it('returns focus to the movement toggle when paging in either direction', async () => {
+    const user = userEvent.setup()
+    read.mockImplementation(async (_portfolio, _asset, page) => ({
+      movements: [{ ...movement, id: `movement-${page}` }],
+      page,
+      size: 20,
+      hasMore: page === 0,
+    }))
+    render(
+      <MovementHistory
+        portfolioId="wallet-1"
+        assetId="asset-1"
+        name="Ativo"
+        onSessionExpired={vi.fn()}
+      />,
+    )
+    const toggle = screen.getByRole('button', {
+      name: 'Ver movimentações de Ativo',
+    })
+    const scrollIntoView = vi.fn()
+    toggle.scrollIntoView = scrollIntoView
+    await user.click(toggle)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    const focus = vi.spyOn(toggle, 'focus')
+    await user.tab()
+    expect(
+      screen.getByRole('button', { name: 'Próxima página de Ativo' }),
+    ).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('Página 2')).toBeVisible()
+    expect(toggle).toHaveFocus()
+    expect(toggle).toHaveAccessibleName('Ocultar movimentações de Ativo')
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+      behavior: 'instant',
+      block: 'center',
+      inline: 'nearest',
+    })
+
+    await user.tab()
+    expect(
+      screen.getByRole('button', { name: 'Página anterior de Ativo' }),
+    ).toHaveFocus()
+    await user.keyboard(' ')
+    expect(await screen.findByText('Página 1')).toBeVisible()
+    expect(toggle).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    await user.keyboard('{Enter}')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns focus to the movement toggle when retrying an error that resolves empty', async () => {
+    const user = userEvent.setup()
     read
       .mockRejectedValueOnce(new WalletApiError(500, 'Falha temporária'))
       .mockResolvedValueOnce({
@@ -140,22 +194,32 @@ describe('movement history', () => {
         onSessionExpired={vi.fn()}
       />,
     )
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Ver movimentações de Ativo' }),
-    )
+    const toggle = screen.getByRole('button', {
+      name: 'Ver movimentações de Ativo',
+    })
+    const scrollIntoView = vi.fn()
+    toggle.scrollIntoView = scrollIntoView
+    fireEvent.click(toggle)
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Falha temporária',
     )
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Tentar novamente o histórico de Ativo',
-      }),
-    )
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    const retry = screen.getByRole('button', {
+      name: 'Tentar novamente o histórico de Ativo',
+    })
+    retry.focus()
+    await user.keyboard('{Enter}')
     expect(
       await screen.findByText(
         'Nenhuma movimentação registrada para este ativo.',
       ),
     ).toBeInTheDocument()
+    expect(toggle).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+      behavior: 'instant',
+      block: 'center',
+      inline: 'nearest',
+    })
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
   })
 
@@ -197,7 +261,8 @@ describe('movement history', () => {
     expect(latest).toHaveBeenCalledOnce()
   })
 
-  it('names paging controls for each open asset', async () => {
+  it('focuses only the requested history and respects focus moved before a late error', async () => {
+    const user = userEvent.setup()
     read.mockImplementation(async (_portfolio, assetId) => ({
       movements: [{ ...movement, id: assetId, assetId }],
       page: 0,
@@ -226,11 +291,39 @@ describe('movement history', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Ver movimentações de Ativo B' }),
     )
-    expect(
-      await screen.findByRole('button', { name: 'Próxima página de Ativo A' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Próxima página de Ativo B' }),
-    ).toBeInTheDocument()
+    const nextA = await screen.findByRole('button', {
+      name: 'Próxima página de Ativo A',
+    })
+    const nextB = screen.getByRole('button', {
+      name: 'Próxima página de Ativo B',
+    })
+    const toggleB = screen.getByRole('button', {
+      name: 'Ocultar movimentações de Ativo B',
+    })
+    const scrollIntoView = vi.fn()
+    toggleB.scrollIntoView = scrollIntoView
+    let rejectRequest!: (error: unknown) => void
+    read.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectRequest = reject
+        }),
+    )
+    nextB.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Carregando movimentações',
+    )
+    expect(toggleB).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledOnce()
+
+    await user.tab({ shift: true })
+    expect(nextA).toHaveFocus()
+    await act(async () =>
+      rejectRequest(new WalletApiError(500, 'Falha temporária')),
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Falha temporária')
+    expect(nextA).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledOnce()
   })
 })

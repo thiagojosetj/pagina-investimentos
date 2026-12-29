@@ -223,6 +223,31 @@ describe('App', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('keeps asset details across views and refocuses them only on explicit activation', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Ativos' }))
+    const trigger = screen.getByRole('button', {
+      name: 'Ver detalhes de SYN-FII-01',
+    })
+    const heading = screen.getByRole('heading', { name: 'Detalhes do ativo' })
+    const scrollIntoView = vi.fn()
+    heading.scrollIntoView = scrollIntoView
+    await user.click(trigger)
+    expect(heading).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Visão geral' }))
+    await user.click(screen.getByRole('button', { name: 'Ativos' }))
+    expect(screen.getByRole('main')).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(heading).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+  })
+
   it('opens assets for the overview category and resets asset filters only on explicit transfer', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn()

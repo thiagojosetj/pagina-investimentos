@@ -34,7 +34,10 @@ export function AssetExplorer({
   )
 
   useLayoutEffect(() => {
-    if (!selectedAsset) return
+    if (selectedAsset) focusDetails()
+  }, [selectedAsset])
+
+  function focusDetails() {
     const heading = detailsHeading.current
     heading?.focus({ preventScroll: true })
     const allowMotion = window.matchMedia?.(
@@ -44,7 +47,15 @@ export function AssetExplorer({
       block: 'nearest',
       behavior: allowMotion ? 'smooth' : 'auto',
     })
-  }, [selectedAsset])
+  }
+
+  function openDetails(assetId: string) {
+    if (assetId === selectedId) {
+      focusDetails()
+      return
+    }
+    setSelectedId(assetId)
+  }
 
   function changeFilters(nextSearch: string, nextCategory: string) {
     setSearch(nextSearch)
@@ -242,7 +253,7 @@ export function AssetExplorer({
                       aria-label={`Ver detalhes de ${asset.code}`}
                       aria-controls="assets-details"
                       aria-expanded={selectedId === asset.id}
-                      onClick={() => setSelectedId(asset.id)}
+                      onClick={() => openDetails(asset.id)}
                       ref={(button) => {
                         if (button) detailButtons.current.set(asset.id, button)
                         else detailButtons.current.delete(asset.id)

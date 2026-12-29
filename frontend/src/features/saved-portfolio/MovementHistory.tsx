@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { readMovements, WalletApiError } from './api'
 import type { PortfolioMovementPage } from './contracts'
 
@@ -21,6 +21,7 @@ export function MovementHistory({
   const [result, setResult] = useState<PortfolioMovementPage | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const toggleButton = useRef<HTMLButtonElement>(null)
   const notifySessionExpired = useEffectEvent(onSessionExpired)
 
   useEffect(() => {
@@ -48,6 +49,16 @@ export function MovementHistory({
   }, [open, page, retry, portfolioId, assetId])
 
   function showPage(nextPage: number) {
+    if (open) {
+      const toggle = toggleButton.current
+      toggle?.focus({ preventScroll: true })
+      // Stop any smooth scroll started by tabbing to the paging controls.
+      toggle?.scrollIntoView?.({
+        behavior: 'instant',
+        block: 'center',
+        inline: 'nearest',
+      })
+    }
     setPage(nextPage)
     setResult(null)
     setError(null)
@@ -58,6 +69,7 @@ export function MovementHistory({
   return (
     <div className="wallet-movement-history">
       <button
+        ref={toggleButton}
         type="button"
         aria-expanded={open}
         aria-controls={panelId}

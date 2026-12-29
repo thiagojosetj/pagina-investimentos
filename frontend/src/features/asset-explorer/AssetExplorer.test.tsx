@@ -205,4 +205,45 @@ describe('AssetExplorer', () => {
       screen.queryByRole('button', { name: 'Fechar detalhes' }),
     ).not.toBeInTheDocument()
   })
+
+  it.each([
+    ['no-preference', 'smooth'],
+    ['reduce', 'auto'],
+  ])(
+    'refocuses the same asset on click with motion preference %s',
+    async (motion, behavior) => {
+      const user = userEvent.setup()
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === `(prefers-reduced-motion: ${motion})`,
+      }))
+      render(<AssetExplorer />)
+      const heading = screen.getByRole('heading', { name: 'Detalhes do ativo' })
+      const scrollIntoView = vi.fn()
+      heading.scrollIntoView = scrollIntoView
+      const first = screen.getByRole('button', {
+        name: 'Ver detalhes de SYN-FII-01',
+      })
+      const second = screen.getByRole('button', {
+        name: 'Ver detalhes de SYN-FII-02',
+      })
+
+      await user.click(first)
+      expect(heading).toHaveFocus()
+      await user.click(second)
+      expect(heading).toHaveFocus()
+      expect(first).toHaveAttribute('aria-expanded', 'false')
+      expect(second).toHaveAttribute('aria-expanded', 'true')
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+
+      await user.click(second)
+      expect(heading).toHaveFocus()
+      expect(scrollIntoView).toHaveBeenCalledTimes(3)
+      expect(scrollIntoView).toHaveBeenLastCalledWith({
+        block: 'nearest',
+        behavior,
+      })
+      await user.click(screen.getByRole('button', { name: 'Fechar detalhes' }))
+      expect(second).toHaveFocus()
+    },
+  )
 })

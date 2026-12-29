@@ -1069,6 +1069,64 @@ describe('PortfolioHoldings', () => {
     ).toBeEnabled()
   })
 
+  it('requires a new price and reference when the manual quote selector changes assets', async () => {
+    const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+    const api = server([other, position])
+    render(<SavedPortfolio />)
+    await fillPurchase()
+    fireEvent.click(button('Adicionar cotação manual'))
+    const selector = screen.getByLabelText('Ativo da cotação')
+    change('Ativo da cotação', other.assetId)
+    change('Preço da cotação (R$)', '99,50')
+    change('Data e hora da cotação com fuso', '2026-11-09T12:00:00Z')
+    expect(button('Registrar cotação')).toBeEnabled()
+
+    selector.focus()
+    change('Ativo da cotação', assetId)
+    expect(selector).toHaveFocus()
+    expect(selector).toHaveValue(assetId)
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue('')
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toHaveValue('')
+    expect(button('Registrar cotação')).toBeDisabled()
+    fireEvent.submit(screen.getByRole('form', { name: 'Cotação manual' }))
+    expect(api.quoteRequest).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+
+    change('Preço da cotação (R$)', '10,12345678')
+    expect(button('Registrar cotação')).toBeDisabled()
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    expect(api.quoteRequest).toHaveBeenCalledOnce()
+    expect(JSON.parse(String(api.quoteRequest.mock.calls[0]![0].body))).toEqual(
+      {
+        unitPrice: '10.12345678',
+        quotedAt,
+      },
+    )
+  })
+
+  it('keeps unassigned quote fields on first selection and when reopening the same asset', async () => {
+    server()
+    const mounted = render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Preço da cotação (R$)', '10,50')
+    change('Data e hora da cotação com fuso', quotedAt)
+    change('Ativo da cotação', assetId)
+    expect(button('Registrar cotação')).toBeEnabled()
+
+    requestQuote(mounted, assetId)
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveValue(
+      '10,50',
+    )
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toHaveValue(quotedAt)
+  })
+
   it('restores an unfinished purchase when the simulator requests a missing quote', async () => {
     const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
     server([position, other])
@@ -1137,6 +1195,7 @@ describe('PortfolioHoldings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /cotação pendente/i,
     )
+    expect(screen.getByLabelText('Ativo da cotação')).toBeDisabled()
     expect(screen.getByLabelText('Preço da cotação (R$)')).toBeDisabled()
     expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue(
       '10,12345678',
