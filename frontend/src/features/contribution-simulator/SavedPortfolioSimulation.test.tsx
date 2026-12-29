@@ -452,6 +452,92 @@ describe('simulator with saved portfolio', () => {
     expect(simulateContribution).not.toHaveBeenCalled()
   })
 
+  async function tryWalletWithoutSession(walletAvailable: boolean) {
+    const user = userEvent.setup()
+    vi.mocked(readSession).mockResolvedValueOnce({
+      authenticated: false,
+      walletAvailable,
+      loginMode: walletAvailable ? 'local' : 'demo',
+    })
+    render(<ContributionSimulator />)
+    const contribution = screen.getByLabelText('Quanto você quer aportar?')
+    fireEvent.change(contribution, { target: { value: '432,10' } })
+    await user.click(screen.getByRole('switch', { name: /Incluir vendas/ }))
+    await user.click(
+      screen.getByRole('button', { name: 'Usar minha carteira' }),
+    )
+    const warning = await screen.findByRole('alert')
+    expect(readPortfolios).not.toHaveBeenCalled()
+    expect(readSimulationSnapshot).not.toHaveBeenCalled()
+    expect(simulateContribution).not.toHaveBeenCalled()
+    return { user, warning, contribution }
+  }
+
+  it('explains wallet availability in the demo and preserves the draft for retry', async () => {
+    const { user, warning, contribution } = await tryWalletWithoutSession(false)
+    expect(warning).toHaveTextContent(/carteiras salvas.*indisponíveis/i)
+    expect(warning).toHaveTextContent(/simular manualmente/i)
+    expect(warning).not.toHaveTextContent(/entre|login/i)
+    expect(contribution).toHaveValue('432,10')
+    expect(screen.getByRole('switch', { name: /Incluir vendas/ })).toBeChecked()
+
+    await choosePortfolio(user)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Voltar ao modo manual' }),
+    )
+    expect(screen.getByLabelText('Quanto você quer aportar?')).toHaveValue(
+      '432,10',
+    )
+    expect(screen.getByRole('switch', { name: /Incluir vendas/ })).toBeChecked()
+  })
+
+  it('shows the sign-in wallet warning only when available and clears it on example reset', async () => {
+    const { user, warning, contribution } = await tryWalletWithoutSession(true)
+    expect(warning).toHaveTextContent('Entre na aba Carteira')
+    await user.click(screen.getByRole('button', { name: 'Restaurar exemplo' }))
+    expect(contribution).toHaveValue('2000,00')
+    expect(
+      screen.getByRole('switch', { name: /Incluir vendas/ }),
+    ).not.toBeChecked()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('clears the wallet warning when simulating the manual draft', async () => {
+    const { user } = await tryWalletWithoutSession(false)
+    vi.mocked(simulateContribution).mockResolvedValueOnce({
+      method: 'TARGET_CLASS_REBALANCING_WITH_SIMULATED_SALES_V1',
+      currency: 'BRL',
+      currentTotal: '10000.00',
+      contribution: '432.10',
+      projectedTotal: '10432.10',
+      includeSales: true,
+      allocations: [],
+      disclaimer: 'Simulação fictícia.',
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    )
+    expect(await screen.findByText('Equalização por classe')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(vi.mocked(simulateContribution).mock.calls[0]?.[0]).toMatchObject({
+      contribution: '432.10',
+      includeSales: true,
+    })
+  })
+
+  it('replaces the wallet warning with the current manual simulation error', async () => {
+    const { user } = await tryWalletWithoutSession(false)
+    vi.mocked(simulateContribution).mockRejectedValueOnce(
+      new Error('Falha na simulação manual.'),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Simular distribuição' }),
+    )
+    expect(await screen.findByText('Falha na simulação manual.')).toBeVisible()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
   it('shows an empty wallet without sending a simulation', async () => {
     const user = userEvent.setup()
     vi.mocked(readPortfolios).mockResolvedValue([])

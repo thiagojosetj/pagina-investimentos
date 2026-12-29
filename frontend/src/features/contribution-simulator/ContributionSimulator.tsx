@@ -509,6 +509,7 @@ export function ContributionSimulator({
   function restoreExample() {
     quoteReturn.current = null
     if (walletMode) leaveWalletMode()
+    else setWalletError(null)
     invalidateSimulation()
     setAllocations(INITIAL_ALLOCATIONS.map((allocation) => ({ ...allocation })))
     setContribution('2000,00')
@@ -605,7 +606,11 @@ export function ContributionSimulator({
         return
       if (!session.authenticated || !session.walletAvailable) {
         discardQuoteReturn()
-        throw new Error('Entre na aba Carteira para usar uma carteira salva.')
+        throw new Error(
+          session.walletAvailable
+            ? 'Entre na aba Carteira para usar uma carteira salva.'
+            : 'As carteiras salvas estão indisponíveis. Você pode simular manualmente.',
+        )
       }
       const source = quoteReturn.current
       if (source && !portfolios.some(({ id }) => id === source.portfolioId)) {
@@ -755,6 +760,7 @@ export function ContributionSimulator({
     const requestController = new AbortController()
     activeRequest.current = requestController
     setError(null)
+    if (!walletMode) setWalletError(null)
     setIsLoading(true)
 
     const request: ContributionSimulationRequest = {
