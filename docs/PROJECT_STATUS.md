@@ -6,9 +6,22 @@ Estes ajustes podem ser conferidos na versão local. A demonstração pública c
 
 ### Conferir o simulador e a aba Ativos
 
-1. No aporte, digite `1.234,56` e pressione Enter. Confira `1234,56`. Repita com `1.2,34` e confira que o texto continua visível para correção.
-2. Em uma meta percentual, pressione Enter. O campo conserva o foco e o texto, sem iniciar o cálculo.
-3. Em **Ativos**, acione **Ver detalhes** duas vezes no mesmo ativo. Nas duas vezes, confira o foco no título do painel.
+Comece com o perfil `simulator` ou `demo` em execução local.
+
+1. No aporte, digite `1.234,56` e pressione Enter. Confira `1234,56`. Repita com `1.2,34`, confira que o texto continua visível e corrija o valor.
+2. Edite o nome de uma classe e pressione Enter. O texto e o foco devem permanecer no campo, sem iniciar o cálculo. Tab deve levar ao valor atual. Teste Enter também na meta percentual e no nome de uma classe criada com **Adicionar classe**.
+3. Clique em **Usar minha carteira**. O aviso deve informar que as carteiras salvas estão indisponíveis e que é possível simular manualmente. Confira se as edições permanecem.
+4. Com dados válidos, pressione Enter no botão **Simular distribuição**. O aviso deve desaparecer e o cálculo deve começar. Depois, clique em **Usar minha carteira** e em **Restaurar exemplo**. O aviso deve desaparecer e os valores iniciais devem voltar.
+5. Em **Ativos**, acione **Ver detalhes** duas vezes no mesmo ativo. Nas duas vezes, confira o foco no título do painel.
+6. Em **Visão geral**, clique em **Simular esta demonstração**. Com os valores do exemplo, clique em **Simular distribuição** e confira R$ 62.000,00 em **Total projetado**.
+7. Com a janela de 1.100 px de largura, digite `999999999999999,99` no valor atual de **Ações** e no aporte. Mantenha as demais classes e simule novamente. O **Total projetado** deve mostrar R$ 2.000.000.000.035.999,98 por inteiro.
+8. Repita com e sem **Incluir vendas para equalizar classes** em larguras de 1.100, 622 e 320 px. Confira se os três rótulos e valores aparecem sem cortes, inclusive os centavos. Verifique as bordas do painel mesmo que a página não tenha rolagem horizontal.
+
+Para os próximos passos, use `local-wallet` com PostgreSQL.
+
+1. Sem iniciar sessão, altere o aporte e clique em **Simular distribuição**. Após o cálculo, clique em **Usar minha carteira**. Confira a orientação de entrar pela aba **Carteira**. Abra **Ativos** e volte ao simulador. Confira se o aviso desapareceu e se o aporte e o resultado continuam visíveis.
+2. Na aba **Carteira**, escolha **Entrar com usuário fictício** e crie ou selecione uma carteira com classes salvas. No **Simulador**, edite o nome de uma classe e clique em **Usar minha carteira**. Com a lista carregada e sem seleção, confira se as classes e a soma das metas ficam ocultas, sem erro de 0% e com **Simular distribuição** desabilitado.
+3. Em **Carteira salva**, selecione a carteira e confira suas classes e metas. Volte à opção **Escolha uma carteira**. As classes e a soma devem desaparecer e o envio deve ficar bloqueado. Clique em **Voltar ao modo manual** e confira o nome editado.
 
 ### Conferir a Carteira no piloto local
 

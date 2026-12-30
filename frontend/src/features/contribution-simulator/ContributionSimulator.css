@@ -545,15 +545,19 @@
 }
 
 .totals-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
   margin: 0;
   border-block: 1px solid var(--border);
+  background: var(--border);
 }
 
 .totals-grid div {
+  flex: 1;
+  max-width: 100%;
   padding: 17px 14px;
-  border-right: 1px solid var(--border);
+  background: var(--surface-alt);
 }
 
 .totals-grid div:first-child {
@@ -562,7 +566,6 @@
 
 .totals-grid div:last-child {
   padding-right: 0;
-  border-right: 0;
 }
 
 .totals-grid dt {
@@ -575,7 +578,10 @@
 }
 
 .totals-grid dd {
+  width: max-content;
+  max-width: 100%;
   margin: 0;
+  overflow-wrap: break-word;
   color: var(--ink);
   font-family: var(--font-display);
   font-size: clamp(0.95rem, 1.6vw, 1.18rem);
@@ -966,7 +972,7 @@
   }
 
   .totals-grid {
-    grid-template-columns: 1fr;
+    display: block;
   }
 
   .totals-grid div,
@@ -978,7 +984,6 @@
     flex-wrap: wrap;
     gap: 4px 12px;
     padding: 12px 0;
-    border-right: 0;
     border-bottom: 1px solid var(--border);
   }
 

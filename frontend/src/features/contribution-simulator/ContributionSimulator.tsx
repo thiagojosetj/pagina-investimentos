@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { simulateContribution } from './api'
 import { WalletApiError, readSimulationSnapshot } from '../saved-portfolio/api'
 import {
@@ -72,6 +72,12 @@ const percentageFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
 })
+
+function preventImplicitSubmit(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    event.preventDefault()
+  }
+}
 
 function normalizeDecimal(value: string): string {
   const trimmed = value.trim()
@@ -401,6 +407,10 @@ export function ContributionSimulator({
     [],
   )
 
+  if (!active && !walletLoading && !walletMode && walletError !== null) {
+    setWalletError(null)
+  }
+
   const hideWallet = useEffectEvent(() => {
     if (!quoteReturn.current?.pending) quoteReturn.current = null
     resetWalletMode()
@@ -509,6 +519,7 @@ export function ContributionSimulator({
   function restoreExample() {
     quoteReturn.current = null
     if (walletMode) leaveWalletMode()
+    else setWalletError(null)
     invalidateSimulation()
     setAllocations(INITIAL_ALLOCATIONS.map((allocation) => ({ ...allocation })))
     setContribution('2000,00')
@@ -605,7 +616,11 @@ export function ContributionSimulator({
         return
       if (!session.authenticated || !session.walletAvailable) {
         discardQuoteReturn()
-        throw new Error('Entre na aba Carteira para usar uma carteira salva.')
+        throw new Error(
+          session.walletAvailable
+            ? 'Entre na aba Carteira para usar uma carteira salva.'
+            : 'As carteiras salvas estão indisponíveis. Você pode simular manualmente.',
+        )
       }
       const source = quoteReturn.current
       if (source && !portfolios.some(({ id }) => id === source.portfolioId)) {
@@ -630,6 +645,7 @@ export function ContributionSimulator({
       setWalletPortfolios(portfolios)
       setWalletMode(true)
       setSnapshot(null)
+      setAllocations([])
       setSelectedPortfolioId('')
       setIsDemoPreset(false)
       if (requestedPortfolioId) void loadWalletSnapshot(requestedPortfolioId)
@@ -743,6 +759,7 @@ export function ContributionSimulator({
     .find((position) => position.missingQuote)
 
   const enteringWallet = walletLoading && !walletMode
+  const showAllocationFields = !walletMode || allocations.length > 0
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -755,6 +772,7 @@ export function ContributionSimulator({
     const requestController = new AbortController()
     activeRequest.current = requestController
     setError(null)
+    if (!walletMode) setWalletError(null)
     setIsLoading(true)
 
     const request: ContributionSimulationRequest = {
@@ -978,14 +996,16 @@ export function ContributionSimulator({
           </p>
         ) : null}
 
-        <div className="allocation-table-heading" aria-hidden="true">
-          <span>Classe</span>
-          <span>Valor atual</span>
-          <span>Meta</span>
-          <span />
-        </div>
+        {showAllocationFields ? (
+          <div className="allocation-table-heading" aria-hidden="true">
+            <span>Classe</span>
+            <span>Valor atual</span>
+            <span>Meta</span>
+            <span />
+          </div>
+        ) : null}
 
-        <div className="allocation-fields">
+        <div className="allocation-fields" hidden={!showAllocationFields}>
           {allocations.map((allocation, index) => (
             <fieldset
               className="allocation-row"
@@ -1014,6 +1034,7 @@ export function ContributionSimulator({
                   onChange={(event) =>
                     updateAllocation(index, 'name', event.target.value)
                   }
+                  onKeyDown={preventImplicitSubmit}
                   required
                   type="text"
                   value={allocation.name}
@@ -1063,14 +1084,7 @@ export function ContributionSimulator({
                         event.target.value,
                       )
                     }
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === 'Enter' &&
-                        !event.nativeEvent.isComposing
-                      ) {
-                        event.preventDefault()
-                      }
-                    }}
+                    onKeyDown={preventImplicitSubmit}
                     required
                     type="text"
                     value={allocation.targetPercentage}
@@ -1092,37 +1106,39 @@ export function ContributionSimulator({
           ))}
         </div>
 
-        <div className="form-tools">
-          <button
-            className="add-button"
-            disabled={walletLoading || walletMode || allocations.length >= 20}
-            onClick={addAllocation}
-            type="button"
-          >
-            <span aria-hidden="true">+</span> Adicionar classe
-          </button>
-          <p
-            className={
-              targetSummary.isValid
-                ? 'target-total valid'
-                : 'target-total invalid'
-            }
-          >
-            Soma das metas:{' '}
-            <strong>
-              {targetSummary.hasInvalidTarget
-                ? 'valor inválido'
-                : formatTargetTotal(targetSummary.total)}
-            </strong>
-            <span className="target-total-description">
-              {targetSummary.isValid
-                ? 'Metas válidas: somam exatamente 100%.'
-                : targetSummary.hasInvalidTarget
-                  ? 'Meta inválida: use valores entre 0 e 100 com até quatro casas decimais.'
-                  : 'Metas inválidas: a soma deve ser exatamente 100%.'}
-            </span>
-          </p>
-        </div>
+        {showAllocationFields ? (
+          <div className="form-tools">
+            <button
+              className="add-button"
+              disabled={walletLoading || walletMode || allocations.length >= 20}
+              onClick={addAllocation}
+              type="button"
+            >
+              <span aria-hidden="true">+</span> Adicionar classe
+            </button>
+            <p
+              className={
+                targetSummary.isValid
+                  ? 'target-total valid'
+                  : 'target-total invalid'
+              }
+            >
+              Soma das metas:{' '}
+              <strong>
+                {targetSummary.hasInvalidTarget
+                  ? 'valor inválido'
+                  : formatTargetTotal(targetSummary.total)}
+              </strong>
+              <span className="target-total-description">
+                {targetSummary.isValid
+                  ? 'Metas válidas: somam exatamente 100%.'
+                  : targetSummary.hasInvalidTarget
+                    ? 'Meta inválida: use valores entre 0 e 100 com até quatro casas decimais.'
+                    : 'Metas inválidas: a soma deve ser exatamente 100%.'}
+              </span>
+            </p>
+          </div>
+        ) : null}
 
         <div className="contribution-field">
           <label htmlFor="contribution">Quanto você quer aportar?</label>
