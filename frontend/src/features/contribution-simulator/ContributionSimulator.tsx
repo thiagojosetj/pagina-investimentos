@@ -9,6 +9,7 @@ import {
 import type { FormEvent, KeyboardEvent } from 'react'
 import { simulateContribution } from './api'
 import { WalletApiError, readSimulationSnapshot } from '../saved-portfolio/api'
+import { assetLabelKey } from '../saved-portfolio/assetLabelKey'
 import {
   readConfirmedWalletAccess,
   SessionMismatchError,
@@ -138,6 +139,43 @@ function privateAccessLost(error: unknown): boolean {
     error instanceof SessionMismatchError ||
     (error instanceof WalletApiError && [401, 403, 404].includes(error.status))
   )
+}
+
+function snapshotPositions(snapshot: PortfolioSimulationSnapshot | null) {
+  const listCounts = new Map<string, number>()
+  const quoteCounts = new Map<string, number>()
+  function countLabel(counts: Map<string, number>, label: string) {
+    const key = assetLabelKey(label)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    return key
+  }
+  const positions = (snapshot?.classes ?? []).flatMap((item) =>
+    item.positions.map((position) => {
+      const asset = position.code
+        ? `${position.name} · ${position.code}`
+        : position.name
+      const listLabel = `${item.name} · ${asset}`
+      const quoteLabel = `${asset} · ${item.name}`
+      return {
+        position,
+        classId: item.classId,
+        listLabel,
+        quoteLabel,
+        listKey: countLabel(listCounts, listLabel),
+        quoteKey: countLabel(quoteCounts, quoteLabel),
+      }
+    }),
+  )
+  return positions.map(({ listKey, quoteKey, ...row }) => {
+    if (listCounts.get(listKey) === 1 && quoteCounts.get(quoteKey) === 1)
+      return row
+    const reference = ` · Referência ${row.position.assetId}`
+    return {
+      ...row,
+      listLabel: row.listLabel + reference,
+      quoteLabel: row.quoteLabel + reference,
+    }
+  })
 }
 
 function PortfolioStrip({
@@ -733,16 +771,15 @@ export function ContributionSimulator({
     }
   }
 
+  const positions = useMemo(() => snapshotPositions(snapshot), [snapshot])
+  const missingQuote = positions.find(({ position }) => position.missingQuote)
   const snapshotIssue =
     snapshot?.classes.length === 0
       ? 'Defina as classes e metas da carteira antes de simular.'
       : snapshot?.classes
           .map((item) => {
-            const missing = item.positions.find(
-              (position) => position.missingQuote,
-            )
-            if (missing)
-              return `Lance uma cotação para ${missing.name} na aba Carteira antes de simular.`
+            if (missingQuote?.classId === item.classId)
+              return `Lance uma cotação para ${missingQuote.quoteLabel} na aba Carteira antes de simular.`
             if (item.name.length > 60)
               return `Renomeie a classe ${item.name} na aba Carteira para até 60 caracteres antes de simular.`
             if (item.currentAmount === null)
@@ -752,11 +789,6 @@ export function ContributionSimulator({
             return null
           })
           .find((issue) => issue !== null)
-  const missingQuote = snapshot?.classes
-    .flatMap((item) =>
-      item.positions.map((position) => ({ ...position, className: item.name })),
-    )
-    .find((position) => position.missingQuote)
 
   const enteringWallet = walletLoading && !walletMode
   const showAllocationFields = !walletMode || allocations.length > 0
@@ -949,25 +981,23 @@ export function ContributionSimulator({
               . Cotações manuais podem estar defasadas.
             </p>
             <ul>
-              {snapshot.classes.flatMap((item) =>
-                item.positions.map((position) => (
-                  <li key={position.assetId}>
-                    {item.name} · {position.name}:{' '}
-                    {position.marketValue === null
-                      ? 'sem avaliação'
-                      : formatCurrency(position.marketValue)}
-                    {position.quotedAt ? (
-                      <>
-                        {' '}
-                        · fonte {position.source} · cotação de{' '}
-                        <time dateTime={position.quotedAt}>
-                          {new Date(position.quotedAt).toLocaleString('pt-BR')}
-                        </time>
-                      </>
-                    ) : null}
-                  </li>
-                )),
-              )}
+              {positions.map(({ position, listLabel }) => (
+                <li key={position.assetId}>
+                  {listLabel}:{' '}
+                  {position.marketValue === null
+                    ? 'sem avaliação'
+                    : formatCurrency(position.marketValue)}
+                  {position.quotedAt ? (
+                    <>
+                      {' '}
+                      · fonte {position.source} · cotação de{' '}
+                      <time dateTime={position.quotedAt}>
+                        {new Date(position.quotedAt).toLocaleString('pt-BR')}
+                      </time>
+                    </>
+                  ) : null}
+                </li>
+              ))}
             </ul>
             {snapshotIssue ? <p role="alert">{snapshotIssue}</p> : null}
             {missingQuote && onQuoteMissing && selectedPortfolioId ? (
@@ -978,12 +1008,13 @@ export function ContributionSimulator({
                     portfolioId: selectedPortfolioId,
                     pending: { contribution, includeSales },
                   }
-                  onQuoteMissing(selectedPortfolioId, missingQuote.assetId)
+                  onQuoteMissing(
+                    selectedPortfolioId,
+                    missingQuote.position.assetId,
+                  )
                 }}
               >
-                Lançar cotação de {missingQuote.name}
-                {missingQuote.code ? ` · ${missingQuote.code}` : ''} ·{' '}
-                {missingQuote.className} na Carteira
+                Lançar cotação de {missingQuote.quoteLabel} na Carteira
               </button>
             ) : null}
           </div>

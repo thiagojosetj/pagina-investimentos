@@ -29,7 +29,7 @@ Simulador de aportes com o exemplo sintético da própria interface. O aporte de
 
 A [demonstração pública](https://pagina-investimentos-demo.onrender.com) roda no Render Free, sem banco nem contas. A visão geral usa dados sintéticos e o simulador calcula entradas fictícias sem salvar carteiras. A versão online depende da última publicação no Render.
 
-A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Backend, Frontend e imagem pública aprovados na CI. Para experimentar os ajustes em revisão, execute o projeto localmente. O piloto `local-wallet` usa PostgreSQL e uma identidade fictícia.
+A aba Ativos e o atalho contextual foram integrados à `main` no PR #11, com Backend, Frontend e imagem pública aprovados na CI. Os PRs #61, #62 e #63 integraram os ajustes de entrada de dados e navegação. O [roteiro de verificação local](docs/PROJECT_STATUS.md#entrada-de-dados-e-navegação) inclui o piloto `local-wallet`, que usa PostgreSQL e uma identidade fictícia.
 
 ## Destaques técnicos
 

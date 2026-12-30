@@ -2,9 +2,9 @@
 
 O roadmap usa fatias verticais de aproximadamente uma a três horas. Itens futuros são propostas; decisões materiais continuam sujeitas à aprovação do autor.
 
-## Entrada de dados e navegação em revisão
+## Entrada de dados e navegação
 
-A revisão reúne ajustes da interface local sem alterar as fórmulas ou os contratos da API. O [roteiro de verificação](PROJECT_STATUS.md#entrada-de-dados-e-navegação-em-revisão) descreve como conferir esses fluxos com dados fictícios.
+Os ajustes abaixo entraram na `main` nos PRs #61, #62 e #63 sem alterar as fórmulas ou os contratos da API. O [roteiro de verificação](PROJECT_STATUS.md#entrada-de-dados-e-navegação) também cobre a identificação de ativos, os rascunhos e o foco ao lançar cotações no piloto local.
 
 - **Simulador e Ativos** — Preservar números malformados para correção, aceitar a notação brasileira e manter o foco ao editar metas ou reabrir detalhes.
 - **Carteira** — Manter os vínculos ao restaurar classes, proteger rascunhos durante cadastros e trocas de ativo, explicar o limite de quantidade e manter o foco ao navegar pelos históricos.

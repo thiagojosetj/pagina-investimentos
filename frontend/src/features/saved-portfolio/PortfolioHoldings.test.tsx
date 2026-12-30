@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SavedPortfolio } from './SavedPortfolio'
 import type {
@@ -308,6 +309,24 @@ async function fillPurchase() {
   change('Taxa (R$)', '2,00')
 }
 
+function invalidField(field: string) {
+  return Response.json(
+    {
+      code: 'invalid-holdings-request',
+      field,
+      detail: 'Detalhe interno fictício',
+    },
+    { status: 400 },
+  )
+}
+
+async function revisitWallet(mounted: ReturnType<typeof render>) {
+  mounted.rerender(<SavedPortfolio active={false} />)
+  mounted.rerender(<SavedPortfolio active />)
+  expect(screen.queryByLabelText('Quantidade')).not.toBeInTheDocument()
+  await screen.findByRole('heading', { name: /Ativo sintético/ })
+}
+
 async function registerAnotherAsset(api: ReturnType<typeof server>) {
   const created = {
     name: 'Novo ativo',
@@ -338,6 +357,48 @@ function requestQuote(
   )
 }
 
+const quoteScroll = {
+  behavior: 'instant',
+  block: 'center',
+  inline: 'nearest',
+}
+
+function observePriceScroll(mounted: ReturnType<typeof render>) {
+  const scrollIntoView = vi.fn()
+  mounted.container.addEventListener('focusin', (event) => {
+    const price = mounted.queryByLabelText('Preço da cotação (R$)')
+    if (price && event.target === price) price.scrollIntoView = scrollIntoView
+  })
+  return scrollIntoView
+}
+
+async function startQuoteShortcut(
+  delayed: 'snapshot' | 'positions',
+  prepareDraft?: () => void,
+) {
+  const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+  const api = server([position, other])
+  const mounted = render(<SavedPortfolio />, {
+    wrapper: ({ children }) => <main tabIndex={-1}>{children}</main>,
+  })
+  await screen.findByRole('option', { name: /Ativo sintético/ })
+  prepareDraft?.()
+  const scroll = observePriceScroll(mounted)
+  const request =
+    delayed === 'snapshot' ? api.snapshotRequest : api.positionRequest
+  const respond = request.getMockImplementation()!
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  request.mockImplementationOnce(async (options) => {
+    await gate
+    return respond(options)
+  })
+  requestQuote(mounted, assetId)
+  return { mounted, scroll, finish: () => act(async () => release()) }
+}
+
 function expectSameRetry(calls: [RequestInit][]) {
   expect(calls).toHaveLength(2)
   const [[first], [retry]] = calls
@@ -353,6 +414,162 @@ afterEach(() => {
 })
 
 describe('PortfolioHoldings', () => {
+  it('reveals the quote price immediately and realigns it once when the snapshot arrives', async () => {
+    const { scroll, finish } = await startQuoteShortcut('snapshot')
+    const price = await screen.findByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    expect(screen.getByText(/Atualizando valores por classe/)).toBeVisible()
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+    const focus = vi.spyOn(price, 'focus')
+    change('Preço da cotação (R$)', '18,75')
+    await finish()
+    expect(screen.getByText(/Fotografia de Carteira de teste/)).toBeVisible()
+    expect(price).toHaveFocus()
+    expect(price).toHaveValue('18,75')
+    expect(focus).not.toHaveBeenCalled()
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(scroll).toHaveBeenLastCalledWith(quoteScroll)
+
+    fireEvent.click(button('Atualizar fotografia'))
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  it('reveals the quote price only once when positions arrive after the snapshot', async () => {
+    const { scroll, finish } = await startQuoteShortcut('positions')
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    screen.getByRole('main').focus()
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    await finish()
+    expect(await screen.findByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+  })
+
+  it('discards a delayed quote shortcut when a class edit has taken focus', async () => {
+    const user = userEvent.setup()
+    const { scroll, finish } = await startQuoteShortcut('positions', () => {
+      fireEvent.click(button('Adicionar cotação manual'))
+      change('Ativo da cotação', 'other-asset')
+      change('Preço da cotação (R$)', '12,50')
+      change('Data e hora da cotação com fuso', quotedAt)
+    })
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    const name = screen.getByLabelText<HTMLInputElement>('Nome da classe 1')
+    name.focus()
+    change('Nome da classe 1', 'Fundo A')
+    name.setSelectionRange(5, 5)
+    await finish()
+
+    expect(name).toHaveFocus()
+    expect(name.selectionStart).toBe(5)
+    expect(name.selectionEnd).toBe(5)
+    await user.keyboard('7')
+    expect(name).toHaveValue('Fundo7 A')
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+
+    name.blur()
+    fireEvent.click(button('Recarregar posições'))
+    await waitFor(() => expect(button('Recarregar posições')).toBeEnabled())
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(button('Adicionar cotação manual'))
+    expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('other-asset')
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue('12,50')
+    expect(
+      screen.getByLabelText('Data e hora da cotação com fuso'),
+    ).toHaveValue(quotedAt)
+  })
+
+  it('discards a delayed quote shortcut when the wallet view is hidden', async () => {
+    const { mounted, scroll, finish } = await startQuoteShortcut('positions')
+    await screen.findByText(/Fotografia de Carteira de teste/)
+    mounted.container.hidden = true
+    await finish()
+    mounted.container.hidden = false
+
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+    fireEvent.click(button('Recarregar posições'))
+    await waitFor(() => expect(button('Recarregar posições')).toBeEnabled())
+    expect(scroll).not.toHaveBeenCalled()
+    expect(
+      screen.queryByLabelText('Preço da cotação (R$)'),
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 503, movedFocus: false, opens: true },
+    { status: 503, movedFocus: true, opens: false },
+    { status: 403, movedFocus: false, opens: false },
+  ])(
+    'resumes a delayed quote only after a recoverable positions failure with unchanged focus ($status, moved focus: $movedFocus)',
+    async ({ status, movedFocus, opens }) => {
+      const api = server()
+      const mounted = render(<SavedPortfolio />)
+      await screen.findByRole('option', { name: /Ativo sintético/ })
+      const scroll = observePriceScroll(mounted)
+      api.positionRequest.mockResolvedValueOnce(Response.json({}, { status }))
+      requestQuote(mounted, assetId)
+      expect(await screen.findByRole('alert')).toHaveTextContent('Posições.')
+      expect(scroll).not.toHaveBeenCalled()
+
+      const retry = button('Recarregar posições')
+      if (movedFocus) retry.focus()
+      fireEvent.click(retry)
+      await waitFor(() => expect(retry).toBeEnabled())
+      if (opens) {
+        expect(
+          await screen.findByLabelText('Preço da cotação (R$)'),
+        ).toHaveFocus()
+        expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+      } else {
+        expect(
+          screen.queryByLabelText('Preço da cotação (R$)'),
+        ).not.toBeInTheDocument()
+        expect(scroll).not.toHaveBeenCalled()
+      }
+    },
+  )
+
+  it.each(['tab', 'return', 'asset', 'close', 'reload', 'unmount'])(
+    'leaves later navigation alone when the delayed quote snapshot arrives after %s',
+    async (action) => {
+      const { mounted, scroll, finish } = await startQuoteShortcut('snapshot')
+      const price = await screen.findByLabelText('Preço da cotação (R$)')
+      expect(price).toHaveFocus()
+      if (action === 'tab' || action === 'return') {
+        screen.getByLabelText('Data e hora da cotação com fuso').focus()
+        if (action === 'return') price.focus()
+      } else if (action === 'asset') {
+        change('Ativo da cotação', 'other-asset')
+      } else if (action === 'close') {
+        fireEvent.click(button('Ocultar formulário de cotação'))
+        fireEvent.click(button('Adicionar cotação manual'))
+        screen.getByLabelText('Preço da cotação (R$)').focus()
+      } else if (action === 'reload') {
+        fireEvent.click(button('Recarregar posições'))
+        await screen.findByText(/Fotografia de Carteira de teste/)
+      } else {
+        mounted.unmount()
+      }
+      const active = document.activeElement
+      const focus = vi.spyOn(price, 'focus')
+      await finish()
+      expect(document.activeElement).toBe(active)
+      expect(focus).not.toHaveBeenCalled()
+      expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+    },
+  )
+
   it('offers a focused quote update for each positive quoted asset but not a zero position', async () => {
     const api = server([
       {
@@ -412,7 +629,8 @@ describe('PortfolioHoldings', () => {
         ],
       }),
     )
-    render(<SavedPortfolio />)
+    const mounted = render(<SavedPortfolio />)
+    const scroll = observePriceScroll(mounted)
     const overview = await screen.findByRole('region', {
       name: 'Valor por classe',
     })
@@ -422,7 +640,17 @@ describe('PortfolioHoldings', () => {
     await waitFor(() => expect(firstUpdate).toBeEnabled())
     fireEvent.click(firstUpdate)
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('asset-one')
-    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    const price = screen.getByLabelText('Preço da cotação (R$)')
+    expect(price).toHaveFocus()
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(quoteScroll)
+    const focus = vi.spyOn(price, 'focus')
+    change('Preço da cotação (R$)', '15,50')
+    firstUpdate.focus()
+    fireEvent.click(firstUpdate)
+    expect(price).toHaveFocus()
+    expect(price).toHaveValue('15,50')
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+    expect(scroll).toHaveBeenCalledTimes(2)
     fireEvent.click(
       within(overview).getByRole('button', {
         name: 'Atualizar cotação de Ativo igual · Classe A · Referência asset-two',
@@ -430,6 +658,8 @@ describe('PortfolioHoldings', () => {
     )
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue('asset-two')
     expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
+    expect(scroll).toHaveBeenCalledTimes(3)
+    expect(scroll).toHaveBeenLastCalledWith(quoteScroll)
     expect(
       within(overview).queryByRole('button', {
         name: 'Atualizar cotação de Zerado',
@@ -886,15 +1116,8 @@ describe('PortfolioHoldings', () => {
     expect(within(historyPanel).getByText('R$ 10,12345678')).toBeVisible()
   })
 
-  it('waits for a selectable position before offering the quote shortcut', async () => {
+  function serverWithMissingQuote() {
     const api = server([position])
-    let finishPositions!: (response: Response) => void
-    api.positionRequest.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          finishPositions = resolve
-        }),
-    )
     api.snapshotRequest.mockImplementation(async () =>
       Response.json({
         ...roundedSnapshot,
@@ -929,6 +1152,18 @@ describe('PortfolioHoldings', () => {
         ],
       }),
     )
+    return api
+  }
+
+  it('waits for a selectable position before offering the quote shortcut', async () => {
+    const api = serverWithMissingQuote()
+    let finishPositions!: (response: Response) => void
+    api.positionRequest.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishPositions = resolve
+        }),
+    )
     render(<SavedPortfolio />)
     const shortcut = await screen.findByRole('button', {
       name: /^Lançar cotação para Ativo sintético/,
@@ -955,6 +1190,42 @@ describe('PortfolioHoldings', () => {
     expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(assetId)
     expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveFocus()
   })
+
+  it.each(['panel', 'simulator'])(
+    'keeps the numeric warning when the %s reopens the same quote',
+    async (source) => {
+      const api = serverWithMissingQuote()
+      api.quoteRequest.mockResolvedValueOnce(invalidField('unitPrice'))
+      const mounted = render(<SavedPortfolio />)
+      await screen.findByRole('option', { name: /Ativo sintético/ })
+      fireEvent.click(button('Adicionar cotação manual'))
+      change('Ativo da cotação', assetId)
+      change('Preço da cotação (R$)', '2,123456789')
+      change('Data e hora da cotação com fuso', quotedAt)
+      fireEvent.click(button('Registrar cotação'))
+      await screen.findByText(/até 8 casas decimais/)
+      fireEvent.click(button('Ocultar formulário de cotação'))
+
+      if (source === 'panel') {
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: /^Lançar cotação para Ativo sintético/,
+          }),
+        )
+      } else {
+        requestQuote(mounted, assetId)
+      }
+      const price = await screen.findByLabelText('Preço da cotação (R$)')
+      await waitFor(() => expect(price).toHaveFocus())
+      expect(price).toHaveValue('2,123456789')
+      expect(
+        screen.getByRole('form', { name: 'Cotação manual' }),
+      ).toHaveTextContent(/até 8 casas decimais/)
+      expect(api.quoteRequest).toHaveBeenCalledOnce()
+      change('Preço da cotação (R$)', '2,12')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
 
   it('replaces the old class photograph when refreshed', async () => {
     const api = server([])
@@ -1056,6 +1327,174 @@ describe('PortfolioHoldings', () => {
     expect(await screen.findByText('R$ 50,62')).toBeVisible()
   })
 
+  it('restores both numeric warnings with their drafts and clears each form independently', async () => {
+    const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+    const api = server([position, other])
+    api.purchaseRequest
+      .mockResolvedValueOnce(invalidField('fee'))
+      .mockResolvedValueOnce(Response.json(purchase, { status: 201 }))
+    api.quoteRequest.mockResolvedValueOnce(invalidField('unitPrice'))
+    const mounted = render(<SavedPortfolio />)
+    await fillPurchase()
+    change('Taxa (R$)', '0,001')
+    fireEvent.click(button('Registrar compra'))
+    await screen.findByText(/até 2 casas decimais/)
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '2,123456789')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/até 8 casas decimais/)
+    expect(
+      screen.queryByText(/Detalhe interno fictício/),
+    ).not.toBeInTheDocument()
+
+    await revisitWallet(mounted)
+    expect(screen.getByLabelText('Taxa (R$)')).toHaveValue('0,001')
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toHaveValue(
+      '2,123456789',
+    )
+    expect(
+      screen.getByRole('form', { name: 'Registrar compra' }),
+    ).toHaveTextContent(/até 2 casas decimais/)
+    expect(
+      screen.getByRole('form', { name: 'Cotação manual' }),
+    ).toHaveTextContent(/até 8 casas decimais/)
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(
+      screen.queryByText(/Detalhe interno fictício/),
+    ).not.toBeInTheDocument()
+    expect(api.purchaseRequest).toHaveBeenCalledOnce()
+    expect(api.quoteRequest).toHaveBeenCalledOnce()
+
+    change('Taxa (R$)', '2,00')
+    expect(screen.getByRole('alert')).toHaveTextContent(/até 8 casas decimais/)
+    fireEvent.click(button('Registrar compra'))
+    await screen.findByText(/Compra registrada/)
+    expect(
+      JSON.parse(String(api.purchaseRequest.mock.calls[1]![0].body)),
+    ).toEqual({
+      tradeDate,
+      quantity: '3',
+      unitPrice: '20.00',
+      fee: '2.00',
+    })
+    await revisitWallet(mounted)
+    expect(screen.queryByText(/Compra registrada/)).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/até 8 casas decimais/)
+    change('Ativo da cotação', other.assetId)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await revisitWallet(mounted)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['quantity', 'Quantidade', '1,12345678901', /até 10 casas decimais/],
+    ['unitPrice', 'Preço unitário (R$)', '2,123456789', /até 8 casas decimais/],
+    [
+      'grossCost',
+      'Preço unitário (R$)',
+      '400000000',
+      /valor da movimentação com taxa/,
+    ],
+  ] as const)(
+    'keeps the numeric warning for a sale rejected on %s until a selection changes',
+    async (field, label, value, message) => {
+      const other = { ...position, assetId: 'other-asset', name: 'Outro ativo' }
+      const api = server([position, other])
+      api.saleRequest.mockResolvedValueOnce(invalidField(field))
+      const mounted = render(<SavedPortfolio />)
+      await fillPurchase()
+      change('Tipo de movimentação', 'sale')
+      change(label, value)
+      fireEvent.click(button('Registrar venda'))
+      await screen.findByText(message)
+
+      await revisitWallet(mounted)
+      expect(screen.getByLabelText(label)).toHaveValue(value)
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
+      if (field === 'unitPrice') change('Ativo da venda', other.assetId)
+      else change('Tipo de movimentação', 'purchase')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(api.saleRequest).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('does not show a numeric warning for a missing asset or restore an unrelated quote field', async () => {
+    const api = server()
+    api.purchaseRequest.mockResolvedValueOnce(invalidField('quantity'))
+    api.quoteRequest.mockResolvedValueOnce(invalidField('fee'))
+    const mounted = render(<SavedPortfolio />)
+    await fillPurchase()
+    change('Quantidade', '1,12345678901')
+    fireEvent.click(button('Registrar compra'))
+    await screen.findByText(/até 10 casas decimais/)
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '15,50')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/até 2 casas decimais/)
+    await revisitWallet(mounted)
+    expect(screen.getByRole('alert')).toHaveTextContent(/até 10 casas decimais/)
+    api.setPositions([{ ...position, assetId: 'other-asset' }])
+    await revisitWallet(mounted)
+    expect(screen.getByLabelText('Ativo da compra')).toHaveValue('')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('clears a numeric warning on retry without changing the quote key or retaining network errors', async () => {
+    const api = server()
+    api.quoteRequest
+      .mockResolvedValueOnce(invalidField('unitPrice'))
+      .mockRejectedValueOnce(new TypeError('resposta perdida'))
+    const mounted = render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '2,123456789')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/até 8 casas decimais/)
+    await revisitWallet(mounted)
+    expect(screen.getByRole('alert')).toHaveTextContent(/até 8 casas decimais/)
+    fireEvent.click(button('Registrar cotação'))
+    expect(screen.queryByText(/até 8 casas decimais/)).not.toBeInTheDocument()
+    await screen.findByText(/Não foi possível confirmar a cotação/)
+    expectSameRetry(api.quoteRequest.mock.calls)
+    await revisitWallet(mounted)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(button('Tentar registrar cotação novamente')).toBeEnabled()
+    expect(screen.getByLabelText('Preço da cotação (R$)')).toBeDisabled()
+  })
+
+  it.each([
+    ['availableQuantity', 400, /ultrapassa a quantidade disponível/],
+    ['tradeDate', 400, /data da movimentação/],
+    ['unknown', 400, /Confira os dados informados/],
+    ['idempotency-conflict', 409, /tentativa já foi usada/],
+    ['forbidden', 403, /autorizar esta operação/],
+  ] as const)(
+    'does not restore the transient sale warning for %s',
+    async (reason, status, message) => {
+      const api = server()
+      api.saleRequest.mockResolvedValueOnce(
+        status === 400
+          ? invalidField(reason)
+          : Response.json({ code: reason }, { status }),
+      )
+      const mounted = render(<SavedPortfolio />)
+      await fillPurchase()
+      change('Tipo de movimentação', 'sale')
+      fireEvent.click(button('Registrar venda'))
+      await screen.findByText(message)
+      await revisitWallet(mounted)
+      expect(screen.getByLabelText('Ativo da venda')).toHaveValue(assetId)
+      expect(screen.getByLabelText('Quantidade')).toHaveValue('3')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
   it('keeps existing estimates readable after the server rejects a quote that normalizes outside the UTC range', async () => {
     const api = server([
       {
@@ -1070,7 +1509,7 @@ describe('PortfolioHoldings', () => {
         { status: 400 },
       ),
     )
-    render(<SavedPortfolio />)
+    const mounted = render(<SavedPortfolio />)
     expect(await screen.findByText('R$ 50,62')).toBeVisible()
     expect(screen.getByText('01/01/0000 00:00:00 UTC')).toBeVisible()
     fireEvent.click(button('Adicionar cotação manual'))
@@ -1085,6 +1524,8 @@ describe('PortfolioHoldings', () => {
     expect(
       screen.getByLabelText('Data e hora da cotação com fuso'),
     ).toBeEnabled()
+    await revisitWallet(mounted)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('requires a new price and reference when the manual quote selector changes assets', async () => {
@@ -1223,6 +1664,33 @@ describe('PortfolioHoldings', () => {
     expectSameRetry(api.quoteRequest.mock.calls)
   })
 
+  it('does not target a locked price when a quote shortcut returns to a pending retry', async () => {
+    const api = server()
+    api.quoteRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
+    const mounted = render(<SavedPortfolio />)
+    const scroll = observePriceScroll(mounted)
+    await screen.findByRole('option', { name: /Ativo sintético/ })
+    fireEvent.click(button('Adicionar cotação manual'))
+    change('Ativo da cotação', assetId)
+    change('Preço da cotação (R$)', '10,12345678')
+    change('Data e hora da cotação com fuso', quotedAt)
+    fireEvent.click(button('Registrar cotação'))
+    await screen.findByText(/confirmar a cotação/i)
+
+    requestQuote(mounted, assetId)
+    await screen.findByText(/Reenvie os mesmos dados/)
+    const retry = button('Tentar registrar cotação novamente')
+    await waitFor(() => expect(retry).toBeEnabled())
+    const price = screen.getByLabelText('Preço da cotação (R$)')
+    expect(price).toBeDisabled()
+    expect(price).not.toHaveFocus()
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(retry)
+    expect(await screen.findByText('Cotação registrada.')).toBeVisible()
+    expectSameRetry(api.quoteRequest.mock.calls)
+    expect(scroll).not.toHaveBeenCalled()
+  })
+
   it('locks an uncertain quote and retries the same facts and key after a network failure', async () => {
     const api = server()
     api.quoteRequest.mockRejectedValueOnce(new TypeError('resposta perdida'))
@@ -1350,6 +1818,95 @@ describe('PortfolioHoldings', () => {
         within(reference.closest('li')!).getByRole('heading').textContent,
       ).toBe(asset.name)
     }
+  })
+
+  it('distinguishes canonically equivalent asset labels while keeping the original names', async () => {
+    const snapshot = structuredClone(roundedSnapshot)
+    const assets = snapshot.classes[0]!.positions
+    assets[0]!.name = 'Café'
+    assets[1]!.name = 'Cafe\u0301'
+    const api = server(
+      assets.map((asset) => ({
+        ...position,
+        ...asset,
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+        totalCost: '1.00',
+        averagePrice: '2.00',
+        latestQuote: {
+          ...quote,
+          assetId: asset.assetId,
+          unitPrice: '0.02',
+          quotedAt: asset.quotedAt!,
+          receivedAt: snapshot.capturedAt,
+        },
+      })),
+    )
+    api.snapshotRequest.mockResolvedValueOnce(Response.json(snapshot))
+    render(<SavedPortfolio />)
+    await screen.findByRole('heading', { name: 'Café' })
+
+    function checkOptions(label: string) {
+      const menu = within(screen.getByLabelText(label))
+      for (const asset of assets) {
+        const name = `${asset.name} · Classe A · Referência ${asset.assetId}`
+        expect(menu.getByRole('option', { name })).toHaveValue(asset.assetId)
+      }
+    }
+    checkOptions('Ativo da compra')
+    change('Tipo de movimentação', 'sale')
+    checkOptions('Ativo da venda')
+
+    for (const asset of assets) {
+      const id = `Referência ${asset.assetId}`
+      const label = `${asset.name} · Classe A · ${id}`
+      const row = within(
+        screen.getByText(id, { selector: 'li p' }).closest('li')!,
+      )
+      expect(row.getByRole('heading').textContent).toBe(asset.name)
+      for (const action of ['Ver cotações', 'Ver movimentações']) {
+        expect(
+          row.getByRole('button', { name: `${action} de ${label}` }),
+        ).toBeVisible()
+      }
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: `Atualizar cotação de ${label}`,
+        }),
+      )
+      expect(screen.getByLabelText('Ativo da cotação')).toHaveValue(
+        asset.assetId,
+      )
+    }
+    checkOptions('Ativo da cotação')
+  })
+
+  it('omits references when accents, codes or classes distinguish asset labels', async () => {
+    const first = { ...position, name: 'Café', code: null }
+    server([
+      first,
+      { ...first, assetId: 'plain', name: 'Cafe' },
+      { ...first, assetId: 'coded', code: 'CAF' },
+      {
+        ...first,
+        assetId: 'other-class',
+        allocationClassId: 'class-a',
+        allocationClassName: 'Classe A',
+      },
+    ])
+    render(<SavedPortfolio />)
+    await screen.findByRole('option', { name: 'Café · Classe B' })
+    const menu = within(screen.getByLabelText('Ativo da compra'))
+    expect(menu.getByRole('option', { name: 'Cafe · Classe B' })).toHaveValue(
+      'plain',
+    )
+    expect(
+      menu.getByRole('option', { name: 'Café · CAF · Classe B' }),
+    ).toHaveValue('coded')
+    expect(menu.getByRole('option', { name: 'Café · Classe A' })).toHaveValue(
+      'other-class',
+    )
+    expect(screen.queryByText(/^Referência /)).not.toBeInTheDocument()
   })
 
   it('uses class names returned by a reload after another tab renames and creates classes', async () => {

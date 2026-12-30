@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -769,6 +770,212 @@ describe('simulator with saved portfolio', () => {
     expect(
       screen.queryByText(/Fotografia de Carteira fictícia/),
     ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Café', 'Cafe\u0301'],
+    ['Fundo Azul', 'Fundo Azul'],
+    ['Fundo  Azul', 'Fundo Azul'],
+  ])(
+    'distinguishes matching snapshot labels for %s and %s as each price becomes available',
+    async (firstName, secondName) => {
+      const user = userEvent.setup()
+      const onQuoteMissing = vi.fn()
+      const stocks = firstSnapshot.classes[0]!
+      const priced = { ...stocks.positions[0]!, name: firstName }
+      const pending = {
+        ...priced,
+        marketValue: null,
+        unrealizedResult: null,
+        missingQuote: true,
+        quotedAt: null,
+        source: null,
+      }
+      const second = { ...pending, assetId: 'asset-two', name: secondName }
+      const coded = { ...priced, assetId: 'asset-three', code: 'ZXQA4' }
+      function snapshot(first: typeof priced) {
+        return {
+          ...firstSnapshot,
+          totalAmount: null,
+          totalUnrealizedResult: null,
+          classes: [
+            {
+              ...stocks,
+              currentAmount: null,
+              unrealizedResult: null,
+              complete: false,
+              positions: [first, second, coded],
+            },
+            firstSnapshot.classes[1]!,
+          ],
+        }
+      }
+      vi.mocked(readSimulationSnapshot)
+        .mockResolvedValueOnce(snapshot(pending))
+        .mockResolvedValueOnce(snapshot(priced))
+      render(<ContributionSimulator onQuoteMissing={onQuoteMissing} />)
+      await choosePortfolio(user)
+
+      async function checkPending(asset: typeof priced) {
+        const note = within(screen.getByRole('note'))
+        const label = `${asset.name} · Ações · Referência ${asset.assetId}`
+        expect(note.getByRole('alert').textContent).toBe(
+          `Lance uma cotação para ${label} na aba Carteira antes de simular.`,
+        )
+        const button = note.getByRole('button')
+        expect(button.textContent).toBe(
+          `Lançar cotação de ${label} na Carteira`,
+        )
+        expect(
+          screen.getByRole('button', { name: 'Simular distribuição' }),
+        ).toBeDisabled()
+        await user.click(button)
+        expect(onQuoteMissing).toHaveBeenLastCalledWith(
+          'portfolio-one',
+          asset.assetId,
+        )
+      }
+
+      const rows = within(screen.getByRole('note')).getAllByRole('listitem')
+      expect(rows[0]!.textContent).toBe(
+        `Ações · ${firstName} · Referência asset-one: sem avaliação`,
+      )
+      expect(rows[1]!.textContent).toBe(
+        `Ações · ${secondName} · Referência asset-two: sem avaliação`,
+      )
+      expect(rows[2]!.textContent).toContain(
+        `Ações · ${firstName} · ZXQA4: R$ 0,01 · fonte MANUAL · cotação de`,
+      )
+      expect(rows[2]!.querySelector('time')).toHaveAttribute(
+        'datetime',
+        priced.quotedAt,
+      )
+      await checkPending(pending)
+      await user.click(
+        screen.getByRole('button', { name: 'Atualizar fotografia' }),
+      )
+      await screen.findByText(/Referência asset-one: R\$ 0,01/)
+      await checkPending(second)
+      expect(onQuoteMissing).toHaveBeenCalledTimes(2)
+      expect(simulateContribution).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['list', 'FIIs · Renda', 'ZXQA5', true],
+    ['quote', 'ZXQA5 · FIIs', 'Renda', true],
+    ['cross-format only', 'Renda · ZXQA5', 'FIIs', false],
+  ] as const)(
+    'checks composed snapshot labels separately for a %s match',
+    async (_, className, assetName, needsReference) => {
+      const user = userEvent.setup()
+      const onQuoteMissing = vi.fn()
+      const first = firstSnapshot.classes[0]!
+      const priced = { ...first.positions[0]!, name: 'Renda', code: 'ZXQA5' }
+      const pending = {
+        ...first.positions[1]!,
+        name: assetName,
+        marketValue: null,
+        unrealizedResult: null,
+        missingQuote: true,
+        quotedAt: null,
+        source: null,
+      }
+      vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
+        ...firstSnapshot,
+        totalAmount: null,
+        totalUnrealizedResult: null,
+        classes: [
+          { ...first, name: 'FIIs', positions: [priced] },
+          {
+            ...firstSnapshot.classes[1]!,
+            name: className,
+            currentAmount: null,
+            unrealizedResult: null,
+            complete: false,
+            positions: [pending],
+          },
+        ],
+      })
+      render(<ContributionSimulator onQuoteMissing={onQuoteMissing} />)
+      await choosePortfolio(user)
+      const note = within(screen.getByRole('note'))
+      const rows = note.getAllByRole('listitem')
+      const firstId = needsReference ? ' · Referência asset-one' : ''
+      const secondId = needsReference ? ' · Referência asset-two' : ''
+      expect(rows[0]).toHaveTextContent(
+        `FIIs · Renda · ZXQA5${firstId}: R$ 0,01`,
+      )
+      expect(rows[1]).toHaveTextContent(
+        `${className} · ${assetName}${secondId}: sem avaliação`,
+      )
+      const quoteLabel = `${assetName} · ${className}${secondId}`
+      expect(note.getByRole('alert')).toHaveTextContent(
+        `Lance uma cotação para ${quoteLabel} na aba Carteira`,
+      )
+      await user.click(
+        note.getByRole('button', {
+          name: `Lançar cotação de ${quoteLabel} na Carteira`,
+        }),
+      )
+      expect(onQuoteMissing).toHaveBeenCalledExactlyOnceWith(
+        'portfolio-one',
+        'asset-two',
+      )
+    },
+  )
+
+  it('uses distinct codes and classes without unnecessary references in the snapshot', async () => {
+    const user = userEvent.setup()
+    const onQuoteMissing = vi.fn()
+    const stocks = firstSnapshot.classes[0]!
+    const priced = { ...stocks.positions[0]!, name: 'Café', code: 'ZXQA4' }
+    const pending = {
+      ...priced,
+      assetId: 'fund',
+      marketValue: null,
+      unrealizedResult: null,
+      missingQuote: true,
+      quotedAt: null,
+      source: null,
+    }
+    vi.mocked(readSimulationSnapshot).mockResolvedValueOnce({
+      ...firstSnapshot,
+      totalAmount: null,
+      totalUnrealizedResult: null,
+      classes: [
+        {
+          ...stocks,
+          positions: [priced, { ...priced, assetId: 'other', code: 'ZXQB4' }],
+        },
+        {
+          ...firstSnapshot.classes[1]!,
+          currentAmount: null,
+          unrealizedResult: null,
+          complete: false,
+          positions: [pending],
+        },
+      ],
+    })
+    render(<ContributionSimulator onQuoteMissing={onQuoteMissing} />)
+    await choosePortfolio(user)
+    const note = screen.getByRole('note')
+    expect(note).not.toHaveTextContent('Referência')
+    expect(note).toHaveTextContent('Ações · Café · ZXQA4: R$ 0,01')
+    expect(note).toHaveTextContent('Ações · Café · ZXQB4: R$ 0,01')
+    expect(note).toHaveTextContent('Fundos · Café · ZXQA4: sem avaliação')
+    expect(within(note).getByRole('alert')).toHaveTextContent(
+      'Lance uma cotação para Café · ZXQA4 · Fundos na aba Carteira',
+    )
+    await user.click(
+      within(note).getByRole('button', {
+        name: 'Lançar cotação de Café · ZXQA4 · Fundos na Carteira',
+      }),
+    )
+    expect(onQuoteMissing).toHaveBeenCalledExactlyOnceWith(
+      'portfolio-one',
+      'fund',
+    )
   })
 
   async function leaveForMissingQuote(manualSales = false) {

@@ -157,12 +157,14 @@ export interface HoldingsDraft {
     assetId: string
     key: string | null
     outcomeUncertain: boolean
+    numericValidation: { error: string } | null
   }
   purchase: PurchaseRequest & {
     assetId: string
     key: string | null
     movementType: 'purchase' | 'sale'
     outcomeUncertain: boolean
+    numericValidation: { error: string } | null
   }
 }
 
@@ -174,6 +176,7 @@ export const emptyHoldingsDraft: HoldingsDraft = {
     quotedAt: '',
     key: null,
     outcomeUncertain: false,
+    numericValidation: null,
   },
   purchase: {
     assetId: '',
@@ -184,6 +187,7 @@ export const emptyHoldingsDraft: HoldingsDraft = {
     key: null,
     movementType: 'purchase',
     outcomeUncertain: false,
+    numericValidation: null,
   },
 }
 

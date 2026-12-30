@@ -15,6 +15,7 @@ import {
   WalletApiError,
 } from './api'
 import { emptyHoldingsDraft, purchaseRequest } from './contracts'
+import { assetLabelKey } from './assetLabelKey'
 import { QuoteHistory } from './QuoteHistory'
 import { MovementHistory } from './MovementHistory'
 import type {
@@ -192,8 +193,12 @@ export function PortfolioHoldings({
   const [purchaseFeedback, setPurchaseFeedback] = useState<Feedback>(null)
   const reading = useRef<AbortController | null>(null)
   const readingClasses = useRef<AbortController | null>(null)
+  const holdingsPanel = useRef<HTMLElement>(null)
   const quotePriceInput = useRef<HTMLInputElement>(null)
-  const focusQuotePrice = useRef(false)
+  const quotePriceRequest = useRef<{
+    assetId: string
+    afterSnapshot?: AbortSignal
+  } | null>(null)
   const mutation = useRef<AbortController | null>(null)
   const latestClassSnapshotVersion = useRef(portfolioVersion)
   const handledQuoteRequest = useRef<number | null>(null)
@@ -220,7 +225,7 @@ export function PortfolioHoldings({
         : undefined
     const className = localName ?? position.allocationClassName
     const optionLabel = `${name} · ${className}`
-    const collisionKey = optionLabel.replace(/\s+/g, ' ').trim()
+    const collisionKey = assetLabelKey(optionLabel)
     labelCounts.set(collisionKey, (labelCounts.get(collisionKey) ?? 0) + 1)
     return { position, name, className, optionLabel, collisionKey }
   })
@@ -337,11 +342,36 @@ export function PortfolioHoldings({
   const loadSelectedPortfolio = useEffectEvent(loadPositions)
   const loadSelectedClassSnapshot = useEffectEvent(loadClassSnapshot)
   useLayoutEffect(() => {
-    if (quoteFormOpen && focusQuotePrice.current) {
-      quotePriceInput.current?.focus()
-      focusQuotePrice.current = false
+    const request = quotePriceRequest.current
+    if (!request) return
+    const price = quotePriceInput.current
+    if (
+      !quoteFormOpen ||
+      !price ||
+      price.disabled ||
+      draft.quote.assetId !== request.assetId ||
+      request.afterSnapshot?.aborted
+    ) {
+      quotePriceRequest.current = null
+      return
     }
-  }, [quoteFormOpen, draft.quote.assetId])
+    if (request.afterSnapshot && currentClassSnapshot?.loading) return
+    quotePriceRequest.current = null
+    if (!request.afterSnapshot) price.focus({ preventScroll: true })
+    if (document.activeElement !== price) return
+    price.scrollIntoView?.({
+      behavior: 'instant',
+      block: 'center',
+      inline: 'nearest',
+    })
+    // The in-flight class snapshot can push the form below the viewport.
+    if (currentClassSnapshot?.loading && readingClasses.current) {
+      quotePriceRequest.current = {
+        assetId: request.assetId,
+        afterSnapshot: readingClasses.current.signal,
+      }
+    }
+  }, [quoteFormOpen, draft.quote, currentClassSnapshot])
   useEffect(() => {
     loadSelectedPortfolio()
   }, [portfolioId])
@@ -381,6 +411,26 @@ export function PortfolioHoldings({
     } catch (failure) {
       if (controller.signal.aborted) return
       const error = asWalletError(failure)
+      // Only mapped numeric errors stay valid with the unchanged draft.
+      if (
+        kind !== 'asset' &&
+        error.status === 400 &&
+        (error.code === 'invalid-holdings-request:unitPrice' ||
+          (kind === 'purchase' &&
+            ['quantity', 'fee', 'grossCost'].some(
+              (field) => error.code === `invalid-holdings-request:${field}`,
+            )))
+      ) {
+        updateDraft((previous) => ({
+          ...previous,
+          [kind]: {
+            ...previous[kind],
+            outcomeUncertain: false,
+            numericValidation: { error: error.message },
+          },
+        }))
+        return
+      }
       if (kind === 'asset') {
         if (error.status === 0 || error.status >= 500) {
           reloadPositions()
@@ -394,16 +444,8 @@ export function PortfolioHoldings({
       if (
         kind === 'purchase' &&
         (!draft.purchase.outcomeUncertain ||
-          [
-            'availableQuantity',
-            'quantity',
-            'unitPrice',
-            'fee',
-            'grossCost',
-            'tradeDate',
-          ].some(
-            (field) => error.code === `invalid-holdings-request:${field}`,
-          )) &&
+          error.code === 'invalid-holdings-request:availableQuantity' ||
+          error.code === 'invalid-holdings-request:tradeDate') &&
         error.status >= 400 &&
         error.status < 500 &&
         error.status !== 408
@@ -420,8 +462,7 @@ export function PortfolioHoldings({
         error.status !== 408 &&
         (!draft.quote.outcomeUncertain ||
           error.code === 'idempotency-conflict' ||
-          error.code === 'invalid-holdings-request:quotedAt' ||
-          error.code === 'invalid-holdings-request:unitPrice')
+          error.code === 'invalid-holdings-request:quotedAt')
       ) {
         updateDraft((previous) => ({
           ...previous,
@@ -475,7 +516,12 @@ export function PortfolioHoldings({
   ) {
     updateDraft((previous) => ({
       ...previous,
-      purchase: { ...previous.purchase, ...change, key: null },
+      purchase: {
+        ...previous.purchase,
+        ...change,
+        key: null,
+        numericValidation: null,
+      },
     }))
     setPurchaseFeedback(null)
   }
@@ -485,7 +531,12 @@ export function PortfolioHoldings({
   ) {
     updateDraft((previous) => ({
       ...previous,
-      quote: { ...previous.quote, ...change, key: null },
+      quote: {
+        ...previous.quote,
+        ...change,
+        key: null,
+        numericValidation: null,
+      },
     }))
     setQuoteFeedback(null)
   }
@@ -502,10 +553,9 @@ export function PortfolioHoldings({
   }
 
   function openQuoteFor(assetId: string) {
-    focusQuotePrice.current = quotePriceInput.current === null
+    quotePriceRequest.current = { assetId }
     selectQuoteAsset(assetId)
     setQuoteFormOpen(true)
-    quotePriceInput.current?.focus()
   }
 
   const openRequestedQuote = useEffectEvent((assetId: string) => {
@@ -531,16 +581,25 @@ export function PortfolioHoldings({
     if (
       !quoteRequest ||
       quoteRequest.portfolioId !== portfolioId ||
-      handledQuoteRequest.current === quoteRequest.version ||
-      !current ||
-      current.loading ||
-      current.error ||
-      pending
+      handledQuoteRequest.current === quoteRequest.version
+    )
+      return
+    const panel = holdingsPanel.current
+    const focus = document.activeElement
+    // Only the original view with its navigation focus may open a delayed shortcut.
+    const stillRequested =
+      panel &&
+      !panel.closest('[hidden]') &&
+      (focus === document.body || focus === panel.closest('main')) &&
+      current?.error?.status !== 403
+    if (
+      stillRequested &&
+      (!current || current.loading || current.error || pending)
     )
       return
     handledQuoteRequest.current = quoteRequest.version
     onQuoteRequestHandled?.(quoteRequest.version)
-    openRequestedQuote(quoteRequest.assetId)
+    if (stillRequested) openRequestedQuote(quoteRequest.assetId)
   }, [quoteRequest, portfolioId, current, pending, onQuoteRequestHandled])
 
   const { asset, purchase, quote } = draft
@@ -558,6 +617,10 @@ export function PortfolioHoldings({
   const quoteAssetSelected = positions.some(
     ({ assetId }) => assetId === quote.assetId,
   )
+  const visiblePurchaseFeedback =
+    purchaseFeedback ?? (assetSelected ? purchase.numericValidation : null)
+  const visibleQuoteFeedback =
+    quoteFeedback ?? (quoteAssetSelected ? quote.numericValidation : null)
   const quoteReady =
     quoteAssetSelected &&
     quote.unitPrice.trim() !== '' &&
@@ -609,7 +672,12 @@ export function PortfolioHoldings({
       const key = quote.key ?? crypto.randomUUID()
       updateDraft((previous) => ({
         ...previous,
-        quote: { ...previous.quote, key, outcomeUncertain: true },
+        quote: {
+          ...previous.quote,
+          key,
+          outcomeUncertain: true,
+          numericValidation: null,
+        },
       }))
       await recordQuote(
         portfolioId,
@@ -632,6 +700,7 @@ export function PortfolioHoldings({
 
   return (
     <section
+      ref={holdingsPanel}
       className="wallet-panel wallet-holdings"
       aria-labelledby="wallet-holdings-title"
     >
@@ -921,7 +990,12 @@ export function PortfolioHoldings({
               const key = purchase.key ?? crypto.randomUUID()
               updateDraft((previous) => ({
                 ...previous,
-                purchase: { ...previous.purchase, key, outcomeUncertain: true },
+                purchase: {
+                  ...previous.purchase,
+                  key,
+                  outcomeUncertain: true,
+                  numericValidation: null,
+                },
               }))
               const request = purchaseRequest(purchase)
               const recorded =
@@ -1075,7 +1149,7 @@ export function PortfolioHoldings({
                 : 'Registrando compra…'}
             </p>
           )}
-          <HoldingFeedback feedback={purchaseFeedback} />
+          <HoldingFeedback feedback={visiblePurchaseFeedback} />
         </form>
       </div>
 
@@ -1091,7 +1165,7 @@ export function PortfolioHoldings({
             ? 'Ocultar formulário de cotação'
             : 'Adicionar cotação manual'}
         </button>
-        {!quoteFormOpen && <HoldingFeedback feedback={quoteFeedback} />}
+        {!quoteFormOpen && <HoldingFeedback feedback={visibleQuoteFeedback} />}
         {quoteFormOpen && (
           <form
             id="wallet-quote-form"
@@ -1127,6 +1201,9 @@ export function PortfolioHoldings({
                   disabled={quote.outcomeUncertain}
                   inputMode="decimal"
                   required
+                  onBlur={() => {
+                    quotePriceRequest.current = null
+                  }}
                   onChange={(event) =>
                     editQuote({ unitPrice: event.target.value })
                   }
@@ -1173,7 +1250,7 @@ export function PortfolioHoldings({
                   cotação.
                 </p>
               )}
-            <HoldingFeedback feedback={quoteFeedback} />
+            <HoldingFeedback feedback={visibleQuoteFeedback} />
           </form>
         )}
       </div>

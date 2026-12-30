@@ -229,6 +229,10 @@ export function SavedPortfolio({
   }
 
   async function refreshSession(signal: AbortSignal, retry = false) {
+    const firstLocalPortfolio =
+      session?.loginMode === 'local' &&
+      selectedId.current === null &&
+      portfolios.length === 0
     setVerifyingSession(true)
     try {
       const { session: current, portfolios: values } =
@@ -243,7 +247,9 @@ export function SavedPortfolio({
           (item) => item.id === selectedId.current,
         )
         if (!ownsSelection || !samePortfolioIds(portfolios, values)) {
-          setName('')
+          const keepFirstPortfolioName =
+            firstLocalPortfolio && sameSession && values.length === 0
+          if (!keepFirstPortfolioName) setName('')
           setError(null)
           setNotice('')
         } else if (sessionUncertain) setError(null)
@@ -264,8 +270,10 @@ export function SavedPortfolio({
         if (
           failure instanceof WalletApiError &&
           [403, 404].includes(failure.status)
-        )
+        ) {
           pendingQuoteRequest.current = null
+          if (firstLocalPortfolio) setName('')
+        }
         markSessionUncertain(failure)
       }
       throw failure
