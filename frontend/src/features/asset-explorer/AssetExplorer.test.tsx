@@ -190,20 +190,108 @@ describe('AssetExplorer', () => {
 
   it('supports activating details and closing them using the keyboard', async () => {
     const user = userEvent.setup()
+    vi.stubGlobal('scrollTo', vi.fn())
     render(<AssetExplorer />)
     const trigger = screen.getByRole('button', {
       name: 'Ver detalhes de SYN-CDB-01',
     })
     trigger.focus()
     await user.keyboard('{Enter}')
-    const close = screen.getByRole('button', { name: 'Fechar detalhes' })
-    close.focus()
+    await user.tab()
+    expect(
+      screen.getByRole('button', { name: 'Fechar detalhes' }),
+    ).toHaveFocus()
     await user.keyboard(' ')
 
     expect(trigger).toHaveFocus()
     expect(
       screen.queryByRole('button', { name: 'Fechar detalhes' }),
     ).not.toBeInTheDocument()
+  })
+
+  it.each(['open', 'reopen', 'close'])(
+    'stops pending keyboard scrolling before revealing the focused control on %s',
+    async (action) => {
+      const user = userEvent.setup()
+      const scrollTo = vi.fn()
+      vi.stubGlobal('scrollTo', scrollTo)
+      vi.stubGlobal('scrollX', 5)
+      vi.stubGlobal('scrollY', 730)
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(prefers-reduced-motion: no-preference)',
+      }))
+      render(<AssetExplorer initialCategoryId="real-estate-funds" />)
+      const trigger = screen.getByRole('button', {
+        name: 'Ver detalhes de SYN-FII-01',
+      })
+      const heading = screen.getByRole('heading', { name: 'Detalhes do ativo' })
+      if (action === 'open') {
+        trigger.focus()
+      } else {
+        await user.click(trigger)
+        if (action === 'reopen') {
+          await user.tab({ shift: true })
+          await user.tab({ shift: true })
+          expect(trigger).toHaveFocus()
+        } else {
+          await user.tab()
+          expect(
+            screen.getByRole('button', { name: 'Fechar detalhes' }),
+          ).toHaveFocus()
+        }
+      }
+      expect(scrollTo).not.toHaveBeenCalled()
+      const destination = action === 'close' ? trigger : heading
+      const focus = vi.spyOn(destination, 'focus')
+      const scrollIntoView = vi.fn(() => trigger.getAttribute('aria-expanded'))
+      destination.scrollIntoView = scrollIntoView
+
+      await user.keyboard('{Enter}')
+
+      expect(destination).toHaveFocus()
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+        top: 730,
+        left: 5,
+        behavior: 'instant',
+      })
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(scrollIntoView).toHaveBeenCalledAfter(scrollTo)
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+        block: 'nearest',
+        behavior: 'smooth',
+      })
+      expect(scrollIntoView).toHaveReturnedWith(
+        action === 'close' ? 'false' : 'true',
+      )
+      expect(screen.getByRole('button', { name: 'FIIs' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    },
+  )
+
+  it('returns to the list without starting smooth scrolling when motion is reduced', async () => {
+    const user = userEvent.setup()
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    }))
+    render(<AssetExplorer />)
+    const trigger = screen.getByRole('button', {
+      name: 'Ver detalhes de SYN-FII-01',
+    })
+    const scrollIntoView = vi.fn()
+    trigger.scrollIntoView = scrollIntoView
+    trigger.focus()
+    await user.keyboard('{Enter}{Tab}{Enter}')
+
+    expect(trigger).toHaveFocus()
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+      block: 'nearest',
+      behavior: 'auto',
+    })
   })
 
   it.each([
